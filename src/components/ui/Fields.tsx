@@ -43,7 +43,8 @@ export function AppInput({
   required,
   className = "",
   type = "text",
-}: FieldProps & { type?: HTMLInputTypeAttribute }) {
+  autoComplete,
+}: FieldProps & { type?: HTMLInputTypeAttribute; autoComplete?: string }) {
   return (
     <TextField
       name={name}
@@ -57,6 +58,7 @@ export function AppInput({
       <Input
         className="w-full"
         placeholder={placeholder}
+        autoComplete={autoComplete}
         value={value}
         defaultValue={defaultValue}
         onChange={(event) => onChange?.(event.target.value)}

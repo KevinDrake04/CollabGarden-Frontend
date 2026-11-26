@@ -84,6 +84,7 @@ function workspaceLinks(session: Session, search: string): NavItem[] {
     { label: "Accounts", to: "/dashboard/admin/accounts", end: true },
     { label: "Founding Members", to: "/dashboard/admin/founding-members", end: true },
     { label: "Campaigns", to: "/dashboard/admin/campaigns", end: true },
+    { label: "Messages", to: "/dashboard/admin/messages", end: true },
   ];
 }
 

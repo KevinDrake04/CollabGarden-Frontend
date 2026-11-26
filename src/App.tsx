@@ -22,6 +22,7 @@ import CreatorOpportunitiesPage from "./pages/dashboard/creator/CreatorOpportuni
 import CreatorAccountPage from "./pages/dashboard/creator/CreatorAccountPage";
 import CreatorDeliverablesPage from "./pages/dashboard/creator/CreatorDeliverablesPage";
 import AdminDashboardPage from "./pages/admin/AdminDashboardPage";
+import ContactPage from "./pages/contact/ContactPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import { dashboardPath, readSession } from "./pages/auth/session";
 
@@ -44,12 +45,12 @@ function SiteFrame({
 
 function PublicLayout() {
   const { pathname } = useLocation();
-  const landing = pathname === "/";
+  const fullWidth = pathname === "/" || pathname === "/contact";
 
   return (
     <SiteFrame
-      className={landing ? "min-h-screen bg-[#f8f8f0]" : undefined}
-      mainClassName={landing ? "landing-main" : undefined}
+      className={fullWidth ? "min-h-screen bg-[#f8f8f0]" : undefined}
+      mainClassName={fullWidth ? "landing-main" : undefined}
     >
       <Outlet />
     </SiteFrame>
@@ -120,6 +121,7 @@ export default function App() {
 
       <Route element={<PublicLayout />}>
         <Route index element={<LandingPage />} />
+        <Route path="contact" element={<ContactPage />} />
         <Route path="discover" element={<DirectoryPage />} />
         <Route path="businesses/:id" element={<BusinessProfilePage />} />
         <Route path="creators/:id" element={<CreatorProfilePage />} />

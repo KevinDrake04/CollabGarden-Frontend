@@ -15,6 +15,8 @@ const statusLabels: Record<string, string> = {
   rejected: "Rejected",
   draft: "Draft",
   open: "Open",
+  new: "New",
+  replied: "Replied",
   closed: "Closed",
 };
 
@@ -30,6 +32,8 @@ const statusColors: Record<string, BadgeColor> = {
   draft: "default",
   suspended: "danger",
   rejected: "danger",
+  new: "accent",
+  replied: "success",
   closed: "default",
 };
 

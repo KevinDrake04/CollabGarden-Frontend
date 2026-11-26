@@ -88,7 +88,7 @@ export function dashboardPath(role: AccountRole) {
 }
 
 function allowedPath(pathname: string, role: AccountRole) {
-  if (pathname === "/" || pathname === "/discover" || pathname === "/campaigns" || pathname === "/signup") {
+  if (pathname === "/" || pathname === "/discover" || pathname === "/campaigns" || pathname === "/signup" || pathname === "/contact") {
     return true;
   }
   if (/^\/businesses\/\d+$/.test(pathname) || /^\/creators\/\d+$/.test(pathname)) return true;
@@ -110,7 +110,8 @@ function allowedPath(pathname: string, role: AccountRole) {
     || pathname === "/dashboard/admin/approvals"
     || pathname === "/dashboard/admin/accounts"
     || pathname === "/dashboard/admin/founding-members"
-    || pathname === "/dashboard/admin/campaigns";
+    || pathname === "/dashboard/admin/campaigns"
+    || pathname === "/dashboard/admin/messages";
 }
 
 function safeReturnPath(value: unknown) {
@@ -174,13 +175,17 @@ function sameSession(left: Session, right: Session) {
 }
 
 // Reload role and business membership from /auth/me.
-// A 401 clears the session and marks it expired. Other failures leave it in place.
+// A 401 expires the active token. Responses for sessions that have ended are ignored.
 export async function refreshSession(signal?: AbortSignal): Promise<Session | null> {
-  const current = readSession();
-  if (!current) return null;
+  const accessToken = readSession()?.accessToken;
+  if (!accessToken) return null;
 
   try {
-    const account = await fetchAccount(current.accessToken, signal);
+    const account = await fetchAccount(accessToken, signal);
+    signal?.throwIfAborted();
+    const current = readSession();
+    if (current?.accessToken !== accessToken) return null;
+
     const next: Session = {
       accessToken: current.accessToken,
       userId: account.id,
@@ -193,6 +198,7 @@ export async function refreshSession(signal?: AbortSignal): Promise<Session | nu
     return next;
   } catch (error) {
     if (signal?.aborted) throw error;
+    if (readSession()?.accessToken !== accessToken) return null;
     if (error instanceof AuthError && error.status === 401) {
       expireSession();
       return null;

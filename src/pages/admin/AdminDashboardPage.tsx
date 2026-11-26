@@ -27,7 +27,6 @@ import {
   PendingAccountCard,
   adminStatusLabel,
 } from "../../components";
-import { AuthError } from "../../api/auth";
 import type { County } from "../../api/directory";
 import {
   AdminApiError,
@@ -62,14 +61,14 @@ import { SiteHeader } from "../auth/SiteHeader";
 import {
   dashboardPath,
   expireSession,
-  readSession,
   readSessionExpired,
   refreshSession,
   useExpiredSessionRedirect,
-  watchSession,
-  type Session,
+  useLiveSession,
+  type AccountRole,
 } from "../auth/session";
 import { useAdminData, type Resource } from "./useAdminData";
+import { AdminMessages } from "./AdminMessages";
 
 const sections = {
   overview: "Pending approvals, founding members, and campaigns.",
@@ -77,6 +76,7 @@ const sections = {
   "founding-members": "Founding member waitlist.",
   campaigns: "Campaigns across CollabGarden.",
   accounts: "Pending, approved, and suspended accounts.",
+  messages: "Messages from the public contact form.",
 } as const;
 
 type Section = keyof typeof sections;
@@ -89,6 +89,7 @@ const titles: Record<Section, string> = {
   "founding-members": "Founding Members",
   campaigns: "Campaigns",
   accounts: "Accounts",
+  messages: "Messages",
 };
 
 const textLink = "rounded-sm text-sm font-semibold text-[var(--cg-primary-dark)] no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary-dark)]";
@@ -99,23 +100,13 @@ type PendingChange =
   | { kind: "waitlist"; entry: WaitlistEntry; status: WaitlistStatus };
 
 type Notice = { tone: "success" | "error"; message: string };
+type AccountCheck =
+  | { token: string; status: "verified"; userId: string; role: AccountRole }
+  | { token: string; status: "error"; message: string };
 
 function sectionFrom(param: string | undefined): Section | "unknown" {
   if (!param) return "overview";
-  return param in sections ? (param as Section) : "unknown";
-}
-
-function sessionRoleName(role: Session["role"]) {
-  if (role === "business") return "business";
-  if (role === "creator") return "creator";
-  return "administrator";
-}
-
-function sessionFailure(error: unknown) {
-  if (error instanceof AuthError || error instanceof Error) {
-    return error.message || "Couldn't confirm this account.";
-  }
-  return "Couldn't confirm this account.";
+  return Object.hasOwn(sections, param) ? (param as Section) : "unknown";
 }
 
 function memberName(entry: WaitlistEntry) {
@@ -272,14 +263,13 @@ function ResourceNotice({ message }: { message: string }) {
 export default function AdminDashboardPage() {
   const params = useParams();
   const location = useLocation();
-  const previewParam = new URLSearchParams(location.search).get("preview");
-  const preview = previewParam === "loading" || previewParam === "empty" ? previewParam : null;
   const section = sectionFrom(params.section);
-  const [session, setSession] = useState<Session | null>(() => readSession());
-  const [accountState, setAccountState] = useState<"pending" | "ready" | "error">(() =>
-    readSession() ? "pending" : "ready",
-  );
-  const [accountError, setAccountError] = useState("");
+  const isMessages = section === "messages";
+  const previewParam = new URLSearchParams(location.search).get("preview");
+  const preview = !isMessages && (previewParam === "loading" || previewParam === "empty") ? previewParam : null;
+  const session = useLiveSession();
+  const token = session?.accessToken;
+  const [accountCheck, setAccountCheck] = useState<AccountCheck | null>(null);
   const [accountAttempt, setAccountAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [accountFilter, setAccountFilter] = useState<"all" | AccountStatus>("all");
@@ -300,7 +290,6 @@ export default function AdminDashboardPage() {
   const lock = useRef(false);
 
   useExpiredSessionRedirect();
-  useEffect(() => watchSession(() => setSession(readSession())), []);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -308,35 +297,22 @@ export default function AdminDashboardPage() {
     };
   }, []);
   useEffect(() => {
+    setAccountCheck(null);
+    if (!token) return;
     const controller = new AbortController();
-    const stored = readSession();
-    if (!stored) {
-      setSession(null);
-      setAccountError("");
-      setAccountState("ready");
-      return () => controller.abort();
-    }
-
-    setAccountState("pending");
-    setAccountError("");
     refreshSession(controller.signal)
       .then((next) => {
-        if (controller.signal.aborted || !next) return;
-        setSession(next);
-        setAccountState("ready");
+        if (!controller.signal.aborted && next?.accessToken === token) {
+          setAccountCheck({ token, status: "verified", userId: next.userId, role: next.role });
+        }
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
-        if (error instanceof DOMException && error.name === "AbortError") return;
-        if (error instanceof AuthError && error.status === 401) {
-          expireSession();
-          return;
-        }
-        setAccountState("error");
-        setAccountError(sessionFailure(error));
+        const message = error instanceof Error && error.message ? error.message : "Couldn't confirm this account.";
+        setAccountCheck({ token, status: "error", message });
       });
     return () => controller.abort();
-  }, [accountAttempt]);
+  }, [accountAttempt, token]);
   useEffect(() => {
     setQuery("");
     setActionNotice(null);
@@ -370,11 +346,17 @@ export default function AdminDashboardPage() {
   const campaignActive = Boolean(
     campaignQuery.status || campaignQuery.county_id || campaignQuery.starts_after || campaignQuery.ends_before,
   );
-  const adminSession = accountState === "ready" && session?.role === "admin" ? session : null;
+  const currentCheck = accountCheck?.token === token ? accountCheck : null;
+  const verifiedAccount = currentCheck?.status === "verified" ? currentCheck : null;
+  const adminSession = session?.role === "admin" && verifiedAccount?.role === "admin"
+    && session.userId === verifiedAccount.userId
+    ? session
+    : null;
+  const expired = !session && readSessionExpired();
 
   const data = useAdminData({
     token: preview ? null : adminSession?.accessToken ?? null,
-    enabled: adminSession != null && preview == null,
+    enabled: adminSession != null && preview == null && !isMessages,
     preview,
     waitlistActive,
     waitlistQuery,
@@ -620,29 +602,31 @@ export default function AdminDashboardPage() {
                 {section === "unknown" ? "Choose a section from the admin navigation." : sections[section]}
               </p>
             </div>
-            <AppButton
-              variant="secondary"
-              onPress={data.reload}
-              isDisabled={!showData || preview != null || data.refreshing || allLoading}
-            >
-              {data.refreshing ? "Refreshing" : "Refresh"}
-            </AppButton>
+            {!isMessages && (
+              <AppButton
+                variant="secondary"
+                onPress={data.reload}
+                isDisabled={!showData || preview != null || data.refreshing || allLoading}
+              >
+                {data.refreshing ? "Refreshing" : "Refresh"}
+              </AppButton>
+            )}
           </div>
 
           {!showData && (
             <div aria-live="polite" className="space-y-3">
-              {(accountState === "pending" || readSessionExpired()) && (
+              {((session && !currentCheck) || expired) && (
                 <p className="text-sm text-[var(--cg-muted)]">Checking this account...</p>
               )}
-              {accountState === "error" && (
+              {currentCheck?.status === "error" && (
                 <>
-                  <AppNotice tone="error" message={accountError || "Couldn't confirm this account."} />
+                  <AppNotice tone="error" message={currentCheck.message} />
                   <AppButton variant="secondary" onPress={() => setAccountAttempt((value) => value + 1)}>
                     Try again
                   </AppButton>
                 </>
               )}
-              {accountState === "ready" && !session && !readSessionExpired() && (
+              {!session && !expired && (
                 <>
                   <AppNotice
                     tone="info"
@@ -653,11 +637,11 @@ export default function AdminDashboardPage() {
                   </Link>
                 </>
               )}
-              {accountState === "ready" && session && session.role !== "admin" && (
+              {verifiedAccount && session && session.role !== "admin" && (
                 <>
                   <AppNotice
                     tone="info"
-                    message={`This dashboard is for administrator accounts. You are signed in as a ${sessionRoleName(session.role)} account.`}
+                    message={`This dashboard is for administrator accounts. You are signed in as a ${session.role} account.`}
                   />
                   <Link to={dashboardPath(session.role)} className={actionLink}>
                     Go to your dashboard
@@ -1062,10 +1046,14 @@ export default function AdminDashboardPage() {
             </>
           )}
 
+          {adminSession && isMessages && (
+            <AdminMessages state={{ status: "unavailable" }} />
+          )}
+
           {showData && section === "unknown" && (
             <AdminEmptyState
               title="This admin page is not available"
-              description="Choose Overview, Approvals, Accounts, Founding Members, or Campaigns."
+              description="Choose Overview, Approvals, Accounts, Founding Members, Campaigns, or Messages."
             />
           )}
         </div>
