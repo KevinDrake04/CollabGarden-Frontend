@@ -1,0 +1,137 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { sessionFromTokens } from "../../api/auth";
+
+const callbackPath = "/auth/callback";
+const attemptKey = "collabgarden.google-sign-in";
+const sdkStorageKey = "collabgarden.google-oauth";
+const verifierKey = `${sdkStorageKey}-code-verifier`;
+const expiredMessage = "This Google sign-in link is incomplete or expired. Start again from login or signup.";
+
+export type GoogleEntry = "/login" | "/signup";
+
+function readGoogleConfig() {
+  if (import.meta.env.VITE_GOOGLE_OAUTH_ENABLED !== "true" || !globalThis.isSecureContext) return null;
+  const url = import.meta.env.VITE_SUPABASE_URL?.trim();
+  const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
+  if (!url || !key || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(key)) return null;
+  try {
+    const project = new URL(url);
+    if (project.protocol !== "https:" || project.href !== `${project.origin}/`) return null;
+    return { url: project.origin, key };
+  } catch {
+    return null;
+  }
+}
+
+const googleConfig = readGoogleConfig();
+export const googleOAuthAvailable = googleConfig !== null;
+
+let client: Promise<SupabaseClient> | undefined;
+
+function googleClient() {
+  if (!googleConfig) throw new Error("Google sign-in is unavailable right now.");
+  const { url, key } = googleConfig;
+  client ??= import("@supabase/supabase-js").then(({ createClient }) => createClient(url, key, {
+    auth: {
+      flowType: "pkce",
+      persistSession: true,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey: sdkStorageKey,
+      // The SDK needs storage across the redirect. Only persist the PKCE verifier here.
+      storage: {
+        getItem: (name) => name === verifierKey ? sessionStorage.getItem(name) : null,
+        setItem: (name, value) => {
+          if (name === verifierKey) sessionStorage.setItem(name, value);
+        },
+        removeItem: (name) => {
+          if (name === verifierKey) sessionStorage.removeItem(name);
+        },
+      },
+    },
+  }));
+  return client;
+}
+
+export async function startGoogleSignIn(returnTo: GoogleEntry) {
+  const supabase = await googleClient();
+  sessionStorage.setItem(attemptKey, returnTo);
+  try {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: new URL(callbackPath, window.location.origin).href },
+    });
+    if (error) throw error;
+  } catch {
+    sessionStorage.removeItem(attemptKey);
+    sessionStorage.removeItem(verifierKey);
+    throw new Error("We couldn't start Google sign-in.");
+  }
+}
+
+async function exchangeGoogleCode(callbackUrl: URL, entry: GoogleEntry | null) {
+  try {
+    if (!googleOAuthAvailable) throw new Error("Google sign-in is unavailable right now.");
+    const query = callbackUrl.searchParams;
+    const fragment = new URLSearchParams(callbackUrl.hash.slice(1));
+    const error = query.get("error") ?? fragment.get("error");
+    const errorCode = query.get("error_code") ?? fragment.get("error_code");
+    if (error === "access_denied" || errorCode === "access_denied") {
+      throw new Error("Google sign-in was cancelled.");
+    }
+    if (error || errorCode || query.has("error_description") || fragment.has("error_description")) {
+      throw new Error("Google sign-in failed. Please try again.");
+    }
+
+    const code = query.get("code");
+    if (!code || !entry) throw new Error(expiredMessage);
+
+    const result = await googleClient()
+      .then((supabase) => supabase.auth.exchangeCodeForSession(code))
+      .catch(() => null);
+    if (result?.error?.code === "flow_state_expired") throw new Error(expiredMessage);
+    if (!result?.data.session || result.error) {
+      throw new Error("We couldn't complete Google sign-in. Please try again.");
+    }
+    return result.data.session;
+  } finally {
+    try {
+      sessionStorage.removeItem(verifierKey);
+    } catch {
+      // The browser may block session storage.
+    }
+  }
+}
+
+async function verifyGoogleSession(callbackUrl: URL, entry: GoogleEntry | null) {
+  const providerSession = await exchangeGoogleCode(callbackUrl, entry);
+  try {
+    if (!providerSession.user?.id) throw new Error();
+    const session = await sessionFromTokens({
+      accessToken: providerSession.access_token,
+      refreshToken: providerSession.refresh_token,
+      expectedUserId: providerSession.user.id,
+      fallbackEmail: providerSession.user.email ?? "",
+    });
+    if (!session.email) throw new Error();
+    return session;
+  } catch {
+    throw new Error("We couldn't verify your CollabGarden account. Try again or use email and password.");
+  }
+}
+
+export function consumeGoogleCallback() {
+  const callbackUrl = new URL(window.location.href);
+  window.history.replaceState(window.history.state, "", callbackPath);
+
+  let entry: GoogleEntry | null = null;
+  try {
+    const stored = sessionStorage.getItem(attemptKey);
+    sessionStorage.removeItem(attemptKey);
+    if (stored === "/login" || stored === "/signup") entry = stored;
+  } catch {
+    // Missing attempt context is handled like an expired sign-in link.
+  }
+
+  return { returnTo: entry ?? "/login", session: verifyGoogleSession(callbackUrl, entry) };
+}

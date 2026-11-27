@@ -180,7 +180,7 @@ function authPayload(body: unknown) {
   return { accessToken, refreshToken, userId, email };
 }
 
-async function sessionFromTokens(input: {
+export async function sessionFromTokens(input: {
   accessToken: string;
   refreshToken: string;
   fallbackEmail: string;

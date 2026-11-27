@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { Modal } from "@heroui/react";
 import { Camera, Check, Store, X, type LucideIcon } from "lucide-react";
 import { AppButton } from "../../components";
+import { authCardClass } from "./AuthFrame";
 
 export type SignupRole = "business" | "creator";
 
@@ -88,6 +89,37 @@ export function RoleOptions({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+export function RolePrompt({
+  onContinue,
+  children,
+}: {
+  onContinue: (role: SignupRole) => void;
+  children?: ReactNode;
+}) {
+  const [role, setRole] = useState<SignupRole | null>(null);
+
+  return (
+    <div className={authCardClass}>
+      <h1 className="font-bold tracking-tight text-balance text-[var(--cg-primary-dark)]">
+        How would you like to join CollabGarden?
+      </h1>
+      <div className="mt-6">
+        <RoleOptions selected={role} onSelect={setRole} />
+      </div>
+      <AppButton
+        className="mt-6 w-full"
+        isDisabled={!role}
+        onPress={() => {
+          if (role) onContinue(role);
+        }}
+      >
+        Continue
+      </AppButton>
+      {children}
     </div>
   );
 }

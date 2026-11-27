@@ -8,6 +8,7 @@ import DirectoryPage from "./pages/directory/DirectoryPage";
 import BusinessProfilePage from "./pages/profiles/BusinessProfilePage";
 import CreatorProfilePage from "./pages/profiles/CreatorProfilePage";
 import LoginPage, { LogoutPage } from "./pages/auth/LoginPage";
+import AuthCallbackPage from "./pages/auth/AuthCallbackPage";
 import { SiteHeader } from "./pages/auth/SiteHeader";
 import SignupPage from "./pages/auth/SignupPage";
 import LandingPage from "./pages/landing/LandingPage";
@@ -135,6 +136,7 @@ export default function App() {
         <Route path="login" element={<LoginPage />} />
         <Route path="logout" element={<LogoutPage />} />
         <Route path="signup" element={<SignupPage />} />
+        <Route path="auth/callback" element={<AuthCallbackPage />} />
         <Route path="terms" element={<TermsPage />} />
         <Route path="privacy" element={<PrivacyPage />} />
         {/* Static routes such as /dashboard and /dev rank above this catch-all. */}
