@@ -88,18 +88,19 @@ function workspaceLinks(session: Session, search: string): NavItem[] {
   ];
 }
 
-export function SiteHeader() {
+export function SiteHeader({ verifyAccount = true }: { verifyAccount?: boolean }) {
   const session = useLiveSession();
   const { search } = useLocation();
   const [roleModalOpen, setRoleModalOpen] = useState(false);
 
   useEffect(() => {
+    if (!verifyAccount) return;
     const controller = new AbortController();
     refreshSession(controller.signal).catch(() => {
       // A 401 clears the stored session and marks it expired. Other failures leave it in place.
     });
     return () => controller.abort();
-  }, []);
+  }, [verifyAccount]);
 
   return (
     <>

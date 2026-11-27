@@ -4,3 +4,4 @@ dist
 .git
 .env
 .env.local
+testing-artifacts/

@@ -9,7 +9,6 @@ import {
   Mail,
   Megaphone,
   Sparkles,
-  Users,
 } from "lucide-react";
 import {
   AdminCampaignRow,
@@ -61,11 +60,14 @@ import { SiteHeader } from "../auth/SiteHeader";
 import {
   dashboardPath,
   expireSession,
+  isCurrentSession,
+  readSession,
   readSessionExpired,
   refreshSession,
+  sameSessionIdentity,
   useExpiredSessionRedirect,
   useLiveSession,
-  type AccountRole,
+  type Session,
 } from "../auth/session";
 import { useAdminData, type Resource } from "./useAdminData";
 import { AdminMessages } from "./AdminMessages";
@@ -100,9 +102,7 @@ type PendingChange =
   | { kind: "waitlist"; entry: WaitlistEntry; status: WaitlistStatus };
 
 type Notice = { tone: "success" | "error"; message: string };
-type AccountCheck =
-  | { token: string; status: "verified"; userId: string; role: AccountRole }
-  | { token: string; status: "error"; message: string };
+type AccountCheck = { session: Session; error?: string };
 
 function sectionFrom(param: string | undefined): Section | "unknown" {
   if (!param) return "overview";
@@ -261,16 +261,26 @@ function ResourceNotice({ message }: { message: string }) {
 }
 
 export default function AdminDashboardPage() {
+  const session = useLiveSession();
+  useExpiredSessionRedirect();
+
+  return (
+    <div className="min-h-screen bg-[#f8f8f0] text-[var(--cg-text)]">
+      <SiteHeader verifyAccount={false} />
+      <AdminDashboard key={JSON.stringify([session?.userId, session?.accessToken])} session={session} />
+    </div>
+  );
+}
+
+function AdminDashboard({ session }: { session: Session | null }) {
   const params = useParams();
   const location = useLocation();
   const section = sectionFrom(params.section);
   const isMessages = section === "messages";
   const previewParam = new URLSearchParams(location.search).get("preview");
   const preview = !isMessages && (previewParam === "loading" || previewParam === "empty") ? previewParam : null;
-  const session = useLiveSession();
-  const token = session?.accessToken;
   const [accountCheck, setAccountCheck] = useState<AccountCheck | null>(null);
-  const [accountAttempt, setAccountAttempt] = useState(0);
+  const [hasOpenedDataSection, setHasOpenedDataSection] = useState(false);
   const [query, setQuery] = useState("");
   const [accountFilter, setAccountFilter] = useState<"all" | AccountStatus>("all");
   const [accountType, setAccountType] = useState<AccountTypeFilter>("all");
@@ -286,33 +296,40 @@ export default function AdminDashboardPage() {
   const [reviewNote, setReviewNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionNotice, setActionNotice] = useState<Notice | null>(null);
-  const mounted = useRef(true);
   const lock = useRef(false);
 
-  useExpiredSessionRedirect();
+  const currentCheck = accountCheck && sameSessionIdentity(accountCheck.session, session) ? accountCheck : null;
+  const verifiedAccount = currentCheck && !currentCheck.error ? currentCheck.session : null;
+  const adminSession = verifiedAccount?.role === "admin" ? verifiedAccount : null;
+  const expired = !session && readSessionExpired();
+  const token = session?.accessToken;
+  const userId = session?.userId;
+  const role = session?.role;
+
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  useEffect(() => {
-    setAccountCheck(null);
-    if (!token) return;
+    if (!token || !userId || !role || currentCheck) return;
+    const stored = readSession();
+    if (!stored || !sameSessionIdentity(stored, { accessToken: token, userId, role })) return;
+
     const controller = new AbortController();
     refreshSession(controller.signal)
       .then((next) => {
-        if (!controller.signal.aborted && next?.accessToken === token) {
-          setAccountCheck({ token, status: "verified", userId: next.userId, role: next.role });
+        if (next && !controller.signal.aborted && isCurrentSession(next)) {
+          setAccountCheck({ session: next });
         }
       })
       .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || !isCurrentSession(stored)) return;
         const message = error instanceof Error && error.message ? error.message : "Couldn't confirm this account.";
-        setAccountCheck({ token, status: "error", message });
+        setAccountCheck({ session: stored, error: message });
       });
     return () => controller.abort();
-  }, [accountAttempt, token]);
+  }, [currentCheck, role, token, userId]);
+
+  useEffect(() => {
+    if (adminSession && !preview && !isMessages) setHasOpenedDataSection(true);
+  }, [adminSession, isMessages, preview]);
+
   useEffect(() => {
     setQuery("");
     setActionNotice(null);
@@ -346,30 +363,19 @@ export default function AdminDashboardPage() {
   const campaignActive = Boolean(
     campaignQuery.status || campaignQuery.county_id || campaignQuery.starts_after || campaignQuery.ends_before,
   );
-  const currentCheck = accountCheck?.token === token ? accountCheck : null;
-  const verifiedAccount = currentCheck?.status === "verified" ? currentCheck : null;
-  const adminSession = session?.role === "admin" && verifiedAccount?.role === "admin"
-    && session.userId === verifiedAccount.userId
-    ? session
-    : null;
-  const expired = !session && readSessionExpired();
-
   const data = useAdminData({
-    token: preview ? null : adminSession?.accessToken ?? null,
-    enabled: adminSession != null && preview == null && !isMessages,
+    session: hasOpenedDataSection ? adminSession : null,
     preview,
-    waitlistActive,
-    waitlistQuery,
-    campaignActive,
-    campaignQuery,
+    waitlistQuery: waitlistActive ? waitlistQuery : null,
+    campaignQuery: campaignActive ? campaignQuery : null,
   });
 
   const showData = preview != null || adminSession != null;
   const canManageAccounts = adminSession != null && preview == null && data.accounts.status === "ready" && !busy;
   const canManageWaitlist = adminSession != null && preview == null && data.waitlist.status === "ready" && !busy;
   const actionReason = "An administrator session is required before this change can be sent.";
-  const waitlistSource = waitlistActive && data.waitlistView ? data.waitlistView : data.waitlist;
-  const campaignSource = campaignActive && data.campaignView ? data.campaignView : data.campaigns;
+  const waitlistSource = data.waitlistView ?? data.waitlist;
+  const campaignSource = data.campaignView ?? data.campaigns;
   const countyOptions = [
     { value: "all", label: "All counties" },
     ...data.counties.map((county) => ({ value: String(county.county_id), label: county.name })),
@@ -390,12 +396,11 @@ export default function AdminDashboardPage() {
 
   async function commit() {
     if (lock.current || !pending) return;
-    const token = adminSession?.accessToken;
     const change = pending;
     const allowed = change.kind === "account"
       ? data.accounts.status === "ready"
       : data.waitlist.status === "ready";
-    if (!token || !allowed || preview) {
+    if (!adminSession || !isCurrentSession(adminSession) || !allowed || preview || isMessages) {
       setActionNotice({ tone: "error", message: actionReason });
       setPending(null);
       return;
@@ -405,8 +410,8 @@ export default function AdminDashboardPage() {
     setActionNotice(null);
     try {
       if (change.kind === "account") {
-        await setAccountStatus(token, change.account, change.status);
-        if (!mounted.current) return;
+        await setAccountStatus(adminSession.accessToken, change.account, change.status);
+        if (!isCurrentSession(adminSession)) return;
         const name = change.account.name || "The account";
         setActionNotice({
           tone: "success",
@@ -414,11 +419,11 @@ export default function AdminDashboardPage() {
         });
       } else {
         const note = reviewNote.trim();
-        await updateWaitlistEntry(token, change.entry.founding_member_id, {
+        await updateWaitlistEntry(adminSession.accessToken, change.entry.founding_member_id, {
           status: change.status,
           review_note: note || undefined,
         });
-        if (!mounted.current) return;
+        if (!isCurrentSession(adminSession)) return;
         setActionNotice({
           tone: "success",
           message: `${memberName(change.entry)} is now ${adminStatusLabel(change.status).toLowerCase()}.`,
@@ -427,9 +432,9 @@ export default function AdminDashboardPage() {
       setPending(null);
       data.reload();
     } catch (error) {
-      if (!mounted.current) return;
+      if (!isCurrentSession(adminSession)) return;
       if (error instanceof AdminApiError && error.status === 401) {
-        expireSession();
+        expireSession(adminSession);
         setPending(null);
         return;
       }
@@ -440,7 +445,7 @@ export default function AdminDashboardPage() {
       setPending(null);
     } finally {
       lock.current = false;
-      if (mounted.current) setBusy(false);
+      setBusy(false);
     }
   }
 
@@ -588,9 +593,7 @@ export default function AdminDashboardPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f8f8f0] text-[var(--cg-text)]">
-      <SiteHeader />
-
+    <>
       <div className="mx-auto w-full max-w-6xl px-4 py-6 md:px-8 md:py-8">
         <div role="main" className="min-w-0 space-y-5" aria-busy={showData && sectionBusy}>
           <div className="flex flex-wrap items-end justify-between gap-3">
@@ -618,10 +621,10 @@ export default function AdminDashboardPage() {
               {((session && !currentCheck) || expired) && (
                 <p className="text-sm text-[var(--cg-muted)]">Checking this account...</p>
               )}
-              {currentCheck?.status === "error" && (
+              {currentCheck?.error && (
                 <>
-                  <AppNotice tone="error" message={currentCheck.message} />
-                  <AppButton variant="secondary" onPress={() => setAccountAttempt((value) => value + 1)}>
+                  <AppNotice tone="error" message={currentCheck.error} />
+                  <AppButton variant="secondary" onPress={() => setAccountCheck(null)}>
                     Try again
                   </AppButton>
                 </>
@@ -637,13 +640,13 @@ export default function AdminDashboardPage() {
                   </Link>
                 </>
               )}
-              {verifiedAccount && session && session.role !== "admin" && (
+              {verifiedAccount && verifiedAccount.role !== "admin" && (
                 <>
                   <AppNotice
                     tone="info"
-                    message={`This dashboard is for administrator accounts. You are signed in as a ${session.role} account.`}
+                    message={`This dashboard is for administrator accounts. You are signed in as a ${verifiedAccount.role} account.`}
                   />
-                  <Link to={dashboardPath(session.role)} className={actionLink}>
+                  <Link to={dashboardPath(verifiedAccount.role)} className={actionLink}>
                     Go to your dashboard
                   </Link>
                 </>
@@ -1059,7 +1062,7 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      {pending && (
+      {adminSession && !preview && !isMessages && pending && (
         <ConfirmDialog
           open
           title={dialogTitle}
@@ -1085,6 +1088,6 @@ export default function AdminDashboardPage() {
           )}
         </ConfirmDialog>
       )}
-    </div>
+    </>
   );
 }

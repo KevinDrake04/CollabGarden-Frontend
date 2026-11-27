@@ -7,6 +7,7 @@ const expiredKey = "collabgarden.session-expired";
 const sessionEvent = "collabgarden-session";
 
 export type { AccountRole, Session };
+type SessionIdentity = Pick<Session, "accessToken" | "userId" | "role">;
 
 function storedBusinessId(value: Partial<Session>) {
   return typeof value.businessId === "number" && Number.isInteger(value.businessId)
@@ -59,8 +60,17 @@ export function clearSession() {
   notify();
 }
 
+export function sameSessionIdentity(left: SessionIdentity | null, right: SessionIdentity | null) {
+  return left?.accessToken === right?.accessToken && left?.userId === right?.userId && left?.role === right?.role;
+}
+
+export function isCurrentSession(session: SessionIdentity) {
+  return sameSessionIdentity(session, readSession());
+}
+
 // A rejected token is removed and remembered so login can explain it.
-export function expireSession() {
+export function expireSession(session?: SessionIdentity) {
+  if (session && !isCurrentSession(session)) return;
   sessionStorage.removeItem(storageKey);
   sessionStorage.setItem(expiredKey, "1");
   notify();
@@ -177,18 +187,20 @@ function sameSession(left: Session, right: Session) {
 // Reload role and business membership from /auth/me.
 // A 401 expires the active token. Responses for sessions that have ended are ignored.
 export async function refreshSession(signal?: AbortSignal): Promise<Session | null> {
-  const accessToken = readSession()?.accessToken;
-  if (!accessToken) return null;
+  const session = readSession();
+  if (!session) return null;
 
   try {
-    const account = await fetchAccount(accessToken, signal);
+    const account = await fetchAccount(session.accessToken, signal);
     signal?.throwIfAborted();
     const current = readSession();
-    if (current?.accessToken !== accessToken) return null;
+    if (!current || !sameSessionIdentity(session, current)) return null;
+    if (account.id !== session.userId) {
+      throw new AuthError(200, "The account response did not match the signed-in user.");
+    }
 
     const next: Session = {
-      accessToken: current.accessToken,
-      userId: account.id,
+      ...current,
       email: account.email || current.email,
       role: account.role,
       businessId: account.businessId,
@@ -198,9 +210,9 @@ export async function refreshSession(signal?: AbortSignal): Promise<Session | nu
     return next;
   } catch (error) {
     if (signal?.aborted) throw error;
-    if (readSession()?.accessToken !== accessToken) return null;
+    if (!isCurrentSession(session)) return null;
     if (error instanceof AuthError && error.status === 401) {
-      expireSession();
+      expireSession(session);
       return null;
     }
     throw error;
