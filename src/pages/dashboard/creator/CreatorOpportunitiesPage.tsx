@@ -44,7 +44,7 @@ export default function CreatorOpportunitiesPage() {
       {ready && <CreatorApplicationFeedback applications={applications} />}
 
       {ready && opportunities.status === "loading" && (
-        <div className="grid gap-4" aria-busy="true" aria-label="Loading open campaigns">
+        <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading open campaigns">
           <LoadingSkeleton lines={3} />
           <LoadingSkeleton lines={3} />
         </div>

@@ -39,7 +39,7 @@ type DeliverableLoad =
   | { status: "error"; message: string }
   | { status: "ready"; session: Session; businessId: number; access: CampaignAccess[] };
 
-export function CampaignStack({
+export function CampaignGrid({
   campaigns,
   counties,
   session,
@@ -50,7 +50,7 @@ export function CampaignStack({
 }) {
   const navigate = useNavigate();
   return (
-    <div className="grid grid-cols-1 gap-4">
+    <div className="grid gap-4 md:grid-cols-2">
       {campaigns.map((campaign) => {
         const draft = campaign.status === "draft";
         return (
@@ -186,7 +186,7 @@ export default function BusinessDashboard() {
       {ready && ids.length > 0 && (
         <>
           <section aria-label="Overview">
-            <div className="grid gap-3 sm:grid-cols-3 sm:gap-4">
+            <div className="grid gap-3 md:grid-cols-3 md:gap-4">
               <DashboardStatCard
                 label="Open campaigns"
                 value={openCount ?? "-"}
@@ -213,8 +213,9 @@ export default function BusinessDashboard() {
               </Link>
             </div>
             {campaignLoad.status === "loading" && (
-              <div className="grid gap-4" aria-busy="true" aria-label="Loading campaigns">
+              <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading campaigns">
                 <LoadingSkeleton lines={3} />
+                <div className="hidden md:block"><LoadingSkeleton lines={3} /></div>
               </div>
             )}
             {campaignLoad.status === "error" && (
@@ -229,7 +230,7 @@ export default function BusinessDashboard() {
               <DashboardEmptyState title="No campaigns yet" message="Create a campaign from My Campaigns to start working with creators." />
             )}
             {campaignLoad.status === "ready" && campaigns.length > 0 && (
-              <CampaignStack campaigns={campaigns.slice(0, 3)} counties={counties} session={session} />
+              <CampaignGrid campaigns={campaigns.slice(0, 3)} counties={counties} session={session} />
             )}
           </section>
 

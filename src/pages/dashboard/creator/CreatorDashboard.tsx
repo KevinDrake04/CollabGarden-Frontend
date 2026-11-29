@@ -41,6 +41,7 @@ export default function CreatorDashboard() {
   const profile = useWorkspaceProfile(session, ready ? account : null);
   const { load: opportunities, retry: retryOpportunities } = useOpportunities(ready);
   const [deliverables, setDeliverables] = useState<DeliverableLoad>({ status: "idle" });
+  const [deliverableAttempt, setDeliverableAttempt] = useState(0);
   const creatorId = account?.creatorId ?? null;
   const applicationStatus = applications.load.status;
   const acceptedCampaigns = applicationStatus === "ready" ? [...new Set(applications.load.items
@@ -72,7 +73,7 @@ export default function CreatorDashboard() {
         setDeliverables({ status: "error", message: collaborationErrorMessage(error) });
       });
     return () => controller.abort();
-  }, [ready, session, creatorId, applicationStatus, acceptedCampaigns]);
+  }, [ready, session, creatorId, applicationStatus, acceptedCampaigns, deliverableAttempt]);
 
   if (!session || session.role !== "creator") {
     return (
@@ -107,7 +108,7 @@ export default function CreatorDashboard() {
       {ready && (
         <>
           <section aria-label="Overview">
-            <div className="grid gap-3 sm:grid-cols-3 sm:gap-4">
+            <div className="grid gap-3 md:grid-cols-3 md:gap-4">
               <DashboardStatCard
                 label="Open campaigns"
                 value={openCount ?? "-"}
@@ -135,8 +136,9 @@ export default function CreatorDashboard() {
             </div>
             <CreatorApplicationFeedback applications={applications} />
             {opportunities.status === "loading" && (
-              <div className="grid gap-4" aria-busy="true" aria-label="Loading open campaigns">
+              <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading open campaigns">
                 <LoadingSkeleton lines={3} />
+                <div className="hidden md:block"><LoadingSkeleton lines={3} /></div>
               </div>
             )}
             {opportunities.status === "error" && (
@@ -174,7 +176,7 @@ export default function CreatorDashboard() {
               status={deliverableStatus}
               access={workspace?.access ?? []}
               message={deliverables.status === "error" ? deliverables.message : workspace?.incomplete ? incompleteDeliverablesMessage : ""}
-              onRetry={applications.retry}
+              onRetry={() => setDeliverableAttempt((value) => value + 1)}
               emptyTitle="No deliverables yet"
               emptyMessage="Campaigns will appear here after you’re assigned. You can create and track your work in My Deliverables."
               actionHref="/dashboard/creator/deliverables"

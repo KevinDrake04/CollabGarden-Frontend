@@ -1,5 +1,5 @@
 import { type ReactNode } from "react";
-import { Link } from "react-router";
+import { Link, type LinkProps } from "react-router";
 import { Card, Chip } from "@heroui/react";
 import { Banknote, Calendar, Gift, MapPin, Sprout, Utensils } from "lucide-react";
 import type { OfferType } from "../../api/campaigns";
@@ -132,9 +132,9 @@ export function CampaignCard({
   children,
 }: CampaignCardProps) {
   return (
-    <Card role="article" className={`${cardClass} flex flex-col gap-3`}>
+    <Card role="article" className={`${cardClass} flex min-w-0 flex-col gap-3 wrap-anywhere`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <strong className="text-lg text-[var(--cg-text)]">{title}</strong>
+        <strong className="min-w-0 text-lg leading-snug text-[var(--cg-text)]">{title}</strong>
         <Chip size="sm" variant="soft" color={statusColor[status]}>
           {status}
         </Chip>
@@ -142,23 +142,23 @@ export function CampaignCard({
       <p className="text-sm">{description}</p>
       {note && <p className="text-sm">{note}</p>}
       <CampaignMetadata location={location} date={date} offer={offer} budget={budget} />
-      {actionLabel && onAction && (
-        <AppButton
-          variant="secondary"
-          className="self-start"
-          onPress={onAction}
-        >
-          {actionLabel}
-        </AppButton>
+      {((actionLabel && onAction) || children) && (
+        <div className="mt-auto flex min-w-0 flex-col gap-3">
+          {actionLabel && onAction && (
+            <AppButton variant="secondary" className="self-start" onPress={onAction}>
+              {actionLabel}
+            </AppButton>
+          )}
+          {children}
+        </div>
       )}
-      {children}
     </Card>
   );
 }
 
 export interface OpportunityCardProps {
   businessName: string;
-  businessHref?: string;
+  businessLink?: Pick<LinkProps, "to" | "state">;
   imageUrl?: string;
   title: string;
   description: string;
@@ -176,27 +176,27 @@ const offerDetails = {
   dining: { label: "Dining", icon: Utensils, color: "accent" },
 } as const;
 
-function CampaignMetadata({ location, date, offer, budget, className = "" }: {
+export function CampaignMetadata({ location, date, offer, budget }: {
   location?: string;
   date?: string;
   offer?: OfferType | null;
   budget?: string;
-  className?: string;
 }) {
   const compensation = offer ? offerDetails[offer] : null;
   if (!location && !date && !compensation && !budget) return null;
 
   return (
-    <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-medium text-[var(--cg-muted)] ${className}`}>
+    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-xs font-medium text-[var(--cg-muted)]">
       {location && (
         <span className="inline-flex min-w-0 items-center gap-1.5">
           <MapPin size={15} className="shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />
-          <span className="min-w-0 break-words">{location}</span>
+          <span className="min-w-0 wrap-anywhere">{location}</span>
         </span>
       )}
       {date && (
-        <span className="inline-flex items-center gap-1.5">
-          <Calendar size={15} className="shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />{date}
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <Calendar size={15} className="shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />
+          <span className="min-w-0 wrap-anywhere">{date}</span>
         </span>
       )}
       {compensation && (
@@ -211,7 +211,7 @@ function CampaignMetadata({ location, date, offer, budget, className = "" }: {
 
 export function OpportunityCard({
   businessName,
-  businessHref,
+  businessLink,
   imageUrl,
   title,
   description,
@@ -224,26 +224,24 @@ export function OpportunityCard({
 }: OpportunityCardProps) {
   const business = (
     <>
-      <AppAvatar name={businessName} imageUrl={imageUrl} decorative />
-      <span className="min-w-0 break-words">{businessName}</span>
+      <AppAvatar name={businessName} imageUrl={imageUrl} size="sm" decorative />
+      <span className="min-w-0 wrap-anywhere">{businessName}</span>
     </>
   );
   const businessClass = "flex w-fit max-w-full items-center gap-2.5 rounded-lg text-sm font-semibold text-[var(--cg-primary)]";
 
   return (
-    <article className="@container rounded-2xl border border-[var(--cg-border)] bg-white p-4 shadow-sm sm:p-5">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3">
-        <div className="col-span-full min-w-0 @md:col-span-1">
-          {businessHref ? (
-            <Link to={businessHref} className={`${businessClass} cg-focus no-underline hover:underline`}>{business}</Link>
-          ) : <div className={businessClass}>{business}</div>}
-          <Heading className="mt-2 break-words text-lg leading-snug font-semibold text-[var(--cg-text)]">{title}</Heading>
-          <div className="mt-1 break-words whitespace-pre-line text-sm text-[var(--cg-muted)]">{description}</div>
-          {requirements && <div className="mt-1 text-sm text-[var(--cg-text)]">{requirements}</div>}
-          <CampaignMetadata location={location} date={date} offer={offer} className="mt-3" />
-        </div>
-        {children}
+    <article className="flex min-w-0 flex-col gap-3 rounded-2xl border border-[var(--cg-border)] bg-white p-4 shadow-sm sm:p-5">
+      {businessLink ? (
+        <Link {...businessLink} className={`${businessClass} cg-focus no-underline hover:underline`}>{business}</Link>
+      ) : <div className={businessClass}>{business}</div>}
+      <div className="min-w-0 space-y-1.5">
+        <Heading className="wrap-anywhere text-xl leading-tight font-bold text-[var(--cg-primary-dark)]">{title}</Heading>
+        <p className="wrap-anywhere whitespace-pre-line text-sm text-[var(--cg-muted)]">{description}</p>
+        {requirements && <p className="wrap-anywhere text-sm text-[var(--cg-text)]">{requirements}</p>}
       </div>
+      <CampaignMetadata location={location} date={date} offer={offer} />
+      {children && <div className="mt-auto flex min-w-0 flex-wrap items-center gap-2 pt-1">{children}</div>}
     </article>
   );
 }

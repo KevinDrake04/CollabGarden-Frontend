@@ -282,10 +282,11 @@ export async function loadCreatorCampaignDeliverables(
       if (item.status === "accepted") accepted.add(id);
       if (candidates.get(id)) continue;
       const summary = item.campaign;
+      const name = summary?.name?.trim();
       const status = summary?.status;
-      const usable = summary?.name && (summary.campaign_id == null || summary.campaign_id === id)
+      const usable = name && (summary?.campaign_id == null || summary.campaign_id === id)
         && (status === "open" || status === "closed" || status === "draft");
-      candidates.set(id, usable ? { campaign_id: id, name: summary.name, description: null, status } : null);
+      candidates.set(id, usable ? { campaign_id: id, name, description: null, status } : null);
     }
   }
 
@@ -314,7 +315,7 @@ export async function loadCreatorCampaignDeliverables(
       error: rows.status === "rejected" ? collaborationErrorMessage(rowsError) : null,
       canCreate: assigned && rows.status === "fulfilled",
     };
-    return { access, incomplete: failed || details === null };
+    return { access, incomplete: failed };
   }));
   return {
     creatorId,

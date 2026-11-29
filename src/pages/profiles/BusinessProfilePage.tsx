@@ -1,20 +1,25 @@
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router";
+import { Link, useLocation, useParams } from "react-router";
 import {
   ApiError,
   countyNamesForIds,
-  isFresh,
   loadBusiness,
   readBusiness,
   type Business,
   type County,
 } from "../../api/directory";
 import {
+  AppButton,
   AppNotice,
   CountyList,
+  EmptyState,
+  LoadingSkeleton,
   ProfileDetails,
   ProfileHeader,
 } from "../../components";
+import { useLiveSession } from "../auth/session";
+import { CreatorApplicationFeedback, useCreatorApplications } from "../campaigns/CreatorApplications";
+import { OpportunityList, useOpportunities } from "../campaigns/OpportunityList";
 import {
   BackToDiscover,
   ProfilePage,
@@ -22,6 +27,7 @@ import {
   isAbortError,
   parseProfileId,
   useDiscoverReturn,
+  useProfileCounties,
   type ProfileLoadStatus,
 } from "./ProfileChrome";
 
@@ -99,6 +105,65 @@ function BusinessProfile({
   );
 }
 
+function BusinessProfileOpportunities({ businessId, business, counties }: {
+  businessId: number;
+  business: Business;
+  counties: County[];
+}) {
+  const { pathname, search, hash, state } = useLocation();
+  const session = useLiveSession();
+  const creator = session?.role === "creator" ? session : null;
+  const matchesProfile = business.business_id === businessId;
+  const { load, retry } = useOpportunities(matchesProfile, { includeDirectory: false });
+  const campaigns = load.status === "ready"
+    ? load.campaigns.filter((campaign) => campaign.business_id === businessId)
+    : [];
+  const applications = useCreatorApplications(matchesProfile && campaigns.length > 0 ? creator : null);
+  const profilePath = `${pathname}${search}${hash}`;
+
+  return (
+    <section aria-labelledby="business-opportunities-heading" className="space-y-3">
+      <h2 id="business-opportunities-heading" className="text-xl font-semibold text-[var(--cg-primary-dark)]">
+        Open opportunities
+      </h2>
+      {!matchesProfile || load.status === "error" ? (
+        <div className="space-y-3">
+          <AppNotice tone="error" message="Couldn't load open opportunities for this business." />
+          {matchesProfile && <AppButton variant="secondary" onPress={retry}>Try again</AppButton>}
+        </div>
+      ) : load.status === "loading" ? (
+        <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading open opportunities">
+          <LoadingSkeleton />
+          <div className="hidden md:block"><LoadingSkeleton /></div>
+        </div>
+      ) : campaigns.length === 0 ? (
+        <EmptyState title="No open opportunities" description="This business has no open campaigns right now." />
+      ) : (
+        <>
+          {creator && <CreatorApplicationFeedback applications={applications} />}
+          {!session && (
+            <Link
+              to="/login"
+              state={{ from: profilePath }}
+              className="inline-block text-sm font-semibold text-[var(--cg-primary-dark)]"
+            >
+              Log in as a creator to apply
+            </Link>
+          )}
+          <OpportunityList
+            campaigns={campaigns}
+            businesses={[business]}
+            counties={counties}
+            session={creator}
+            applications={applications}
+            profileLink={{ to: profilePath, state }}
+          />
+        </>
+      )}
+    </section>
+  );
+}
+
 export default function BusinessProfilePage() {
   const { id: idParam } = useParams();
   const discoverTo = useDiscoverReturn("/discover");
@@ -109,9 +174,9 @@ export default function BusinessProfilePage() {
     routeId ? (initial ? "ready" : "loading") : "missing",
   );
   const [business, setBusiness] = useState<Business | null>(initial?.business ?? null);
-  const [counties, setCounties] = useState<County[]>(initial?.counties ?? []);
   const [refreshNote, setRefreshNote] = useState("");
   const [retry, setRetry] = useState(0);
+  const counties = useProfileCounties(routeId, retry);
   const handledRetry = useRef(retry);
   const idRef = useRef(routeId);
   idRef.current = routeId;
@@ -125,11 +190,9 @@ export default function BusinessProfilePage() {
       setStatus("missing");
     } else if (saved) {
       setBusiness(saved.business);
-      setCounties(saved.counties);
       setStatus("ready");
     } else {
       setBusiness(null);
-      setCounties([]);
       setStatus("loading");
     }
   }
@@ -138,16 +201,13 @@ export default function BusinessProfilePage() {
     if (!routeId) return;
     const forceRefresh = handledRetry.current !== retry;
     handledRetry.current = retry;
-    const saved = readBusiness(routeId);
-    if (saved && isFresh(saved.savedAt) && !forceRefresh) return;
 
     let active = true;
     const requestedId = routeId;
-    loadBusiness(requestedId)
+    loadBusiness(requestedId, forceRefresh)
       .then((next) => {
         if (!active || idRef.current !== requestedId) return;
         setBusiness(next.business);
-        setCounties(next.counties);
         setStatus("ready");
         setRefreshNote("");
       })
@@ -156,7 +216,6 @@ export default function BusinessProfilePage() {
         const latest = readBusiness(requestedId);
         if (latest) {
           setBusiness(latest.business);
-          setCounties(latest.counties);
           setStatus("ready");
           setRefreshNote("Couldn't refresh this profile. Showing the last results.");
           return;
@@ -176,8 +235,16 @@ export default function BusinessProfilePage() {
       {refreshNote && status === "ready" && (
         <AppNotice tone="error" message={refreshNote} onClose={() => setRefreshNote("")} />
       )}
-      {status === "ready" && business ? (
-        <BusinessProfile business={business} counties={counties} />
+      {status === "ready" && business && routeId ? (
+        <>
+          <BusinessProfile business={business} counties={counties} />
+          <BusinessProfileOpportunities
+            key={routeId}
+            businessId={routeId}
+            business={business}
+            counties={counties}
+          />
+        </>
       ) : (
         <ProfileStatus
           status={status === "ready" ? "missing" : status}

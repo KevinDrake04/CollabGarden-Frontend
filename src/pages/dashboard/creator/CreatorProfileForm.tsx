@@ -340,7 +340,7 @@ export function CreatorProfileForm({
         <AppButton type="submit" isDisabled={disabled || image.checking}>
           {submitting ? "Saving..." : "Save changes"}
         </AppButton>
-        <AppButton type="button" variant="secondary" isDisabled={submitting} onPress={check ? () => void finish(check, true) : onCancel}>
+        <AppButton type="button" variant={check ? "secondary" : "neutral"} isDisabled={submitting} onPress={check ? () => void finish(check, true) : onCancel}>
           {check ? "Check saved changes" : "Cancel"}
         </AppButton>
       </div>

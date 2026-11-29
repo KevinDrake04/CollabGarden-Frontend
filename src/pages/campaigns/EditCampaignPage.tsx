@@ -9,11 +9,10 @@ import {
   useExpiredSessionRedirect,
   type Session,
 } from "../auth/session";
-import { getCounties, type County } from "../../api/directory";
+import { getCounties, loadBusinesses, type County } from "../../api/directory";
 import { businessSearch } from "../dashboard/shared/selectedBusiness";
 import {
   CampaignApiError,
-  getBusinesses,
   getCampaign,
   saveExistingCampaign,
   type Campaign,
@@ -128,13 +127,12 @@ async function loadCounties(signal: AbortSignal) {
   }
 }
 
-async function loadBusinessName(businessId: number, signal: AbortSignal) {
+async function loadBusinessName(businessId: number) {
   try {
-    const businesses = await getBusinesses(signal);
+    const businesses = await loadBusinesses();
     const name = businesses.find((business) => business.business_id === businessId)?.name.trim();
     return name || `Business ${businessId}`;
-  } catch (error) {
-    if (isAbort(error) || signal.aborted) throw error;
+  } catch {
     return `Business ${businessId}`;
   }
 }
@@ -213,7 +211,7 @@ export default function EditCampaignPage() {
 
         const [counties, businessName] = await Promise.all([
           loadCounties(controller.signal),
-          loadBusinessName(campaign.business_id, controller.signal),
+          loadBusinessName(campaign.business_id),
         ]);
         if (controller.signal.aborted) return;
         setValues(campaignToFormValues(campaign));

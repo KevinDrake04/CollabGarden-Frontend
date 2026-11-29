@@ -3,14 +3,18 @@ import { useLocation } from "react-router";
 import type { AccountProfile } from "../../api/auth";
 import { getOwnBusinessProfile, type BusinessProfile } from "../../api/businessProfile";
 import { getOwnCreatorProfile, type CreatorProfile } from "../../api/creatorProfile";
-import { isFresh, loadBusiness, loadCreator, readBusiness, readCreator } from "../../api/directory";
-import { profileImageUrl } from "../../api/profileRequest";
+import { isFresh, loadBusiness, loadCreator } from "../../api/directory";
+import { ProfileRequestError, profileImageUrl } from "../../api/profileRequest";
 import { isCurrentSession, sameSessionIdentity, watchSession, type Session } from "./session";
 
 type OwnProfiles = { creator: CreatorProfile; business: BusinessProfile };
 type ProfileRole = keyof OwnProfiles;
 type ProfileEntries = {
-  [Role in ProfileRole]: { value?: OwnProfiles[Role] | null; request?: Promise<OwnProfiles[Role]> };
+  [Role in ProfileRole]: {
+    value?: OwnProfiles[Role] | null;
+    savedAt?: number;
+    request?: Promise<OwnProfiles[Role]>;
+  };
 };
 type ProfileScope = { session: Session; entries: ProfileEntries; controller: AbortController };
 
@@ -47,20 +51,24 @@ export async function loadOwnProfile<Role extends ProfileRole>(session: Session,
   const current = scope;
   const entry = current.entries[role];
   if (entry.request) return entry.request;
-  if (entry.value && !force) return entry.value;
+  if (entry.value && entry.savedAt !== undefined && !force && isFresh(entry.savedAt)) return entry.value;
 
   const previous = entry.value;
   const request = readOwnProfile[role](session.accessToken, current.controller.signal)
     .then((profile) => {
-      if (scope === current && entry.value === previous) {
-        entry.value = profile;
-        notify();
-      }
+      if (scope !== current || !isCurrentSession(session)) throw new DOMException("The account changed.", "AbortError");
+      if (entry.value !== previous && entry.value) return entry.value;
+      entry.value = profile;
+      entry.savedAt = Date.now();
+      notify();
       return profile;
     })
     .catch((error: unknown) => {
-      if (scope === current && entry.value === undefined) {
+      if (scope !== current || !isCurrentSession(session)) throw error;
+      if (entry.value !== previous && entry.value) return entry.value;
+      if (previous === undefined || (error instanceof ProfileRequestError && error.status === 404)) {
         entry.value = null;
+        entry.savedAt = undefined;
         notify();
       }
       throw error;
@@ -72,7 +80,9 @@ export async function loadOwnProfile<Role extends ProfileRole>(session: Session,
 
 export function publishOwnProfile<Role extends ProfileRole>(session: Session, role: Role, profile: OwnProfiles[Role]) {
   if (!scope || session.role !== role || !sameSessionIdentity(scope.session, session) || !isCurrentSession(session)) return;
-  scope.entries[role].value = profile;
+  const entry = scope.entries[role];
+  entry.value = profile;
+  entry.savedAt = Date.now();
   notify();
 }
 
@@ -80,10 +90,13 @@ export async function resolveCreatorId(session: Session, creatorId: number | nul
   return creatorId ?? (await loadOwnProfile(session, "creator")).creator_id;
 }
 
+export function readCachedOwnProfile<Role extends ProfileRole>(session: Session | null, role: Role) {
+  return scope && sameSessionIdentity(scope.session, session) ? scope.entries[role].value : undefined;
+}
+
 export function useOwnProfile<Role extends ProfileRole>(session: Session | null, role: Role) {
   const { pathname } = useLocation();
-  const profile = useSyncExternalStore(subscribe, () => scope && sameSessionIdentity(scope.session, session)
-    ? scope.entries[role].value : undefined);
+  const profile = useSyncExternalStore(subscribe, () => readCachedOwnProfile(session, role));
 
   useEffect(() => {
     if (session) void loadOwnProfile(session, role).catch(() => {});
@@ -116,17 +129,12 @@ export function useWorkspaceProfile(
 
     async function loadPublicProfile() {
       if (publicCreatorId != null) {
-        const saved = readCreator(publicCreatorId);
-        const { creator } = saved && isFresh(saved.savedAt) ? saved : await loadCreator(publicCreatorId);
-        if (creator.creator_id === publicCreatorId) {
-          return { name: creator.display_name, imageUrl: profileImageUrl(creator.photo_url), description: creator.bio };
-        }
-      } else if (publicBusinessId != null) {
-        const saved = readBusiness(publicBusinessId);
-        const { business } = saved && isFresh(saved.savedAt) ? saved : await loadBusiness(publicBusinessId);
-        if (business.business_id === publicBusinessId) {
-          return { name: business.name, imageUrl: profileImageUrl(business.logo_url), description: business.description };
-        }
+        const { creator } = await loadCreator(publicCreatorId);
+        return { name: creator.display_name, imageUrl: profileImageUrl(creator.photo_url), description: creator.bio };
+      }
+      if (publicBusinessId != null) {
+        const { business } = await loadBusiness(publicBusinessId);
+        return { name: business.name, imageUrl: profileImageUrl(business.logo_url), description: business.description };
       }
       return null;
     }

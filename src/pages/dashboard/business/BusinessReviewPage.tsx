@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router";
+import { RotateCw } from "lucide-react";
 import {
   AppButton,
   AppNotice,
@@ -98,6 +99,7 @@ export default function BusinessReviewPage() {
         <div role="alert" className="flex flex-col items-start gap-3">
           <AppNotice tone="error" message={view.message} />
           <AppButton variant="secondary" onPress={reload}>
+            <RotateCw aria-hidden="true" className="size-4!" />
             Try again
           </AppButton>
         </div>
@@ -181,6 +183,7 @@ function BusinessWorkspace({
     <>
       <div className="flex flex-wrap items-center justify-end gap-3">
         <AppButton variant="secondary" isDisabled={pending !== null} onPress={reload}>
+          <RotateCw aria-hidden="true" className="size-4!" />
           Reload
         </AppButton>
       </div>

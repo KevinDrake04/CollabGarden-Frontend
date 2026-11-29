@@ -50,12 +50,6 @@ export type CampaignInput = {
   deliverable_requirements: DeliverableRequirement[];
 };
 
-export type BusinessSummary = {
-  business_id: number;
-  name: string;
-  logo_url: string | null;
-};
-
 export type ApplicationStatus = "pending" | "accepted" | "rejected" | "withdrawn";
 
 export type CampaignCreator = {
@@ -71,7 +65,7 @@ export type CampaignApplication = {
   status: ApplicationStatus;
   message?: string | null;
   creator?: CampaignCreator | null;
-  campaign?: { campaign_id?: number; name: string; status?: CampaignStatus } | null;
+  campaign?: { campaign_id?: number | null; name?: string | null; status?: CampaignStatus | null } | null;
 };
 
 export const applicationMessageLimit = 1000;
@@ -266,46 +260,96 @@ export function listCampaigns(options: {
   });
 }
 
-export function listOpenCampaigns(signal: AbortSignal) {
-  return listCampaigns({ signal, status: "open" }).then((campaigns) =>
-    campaigns.filter((campaign) => campaign.status === "open"),
-  );
+// Only anonymous discovery results are shared across routes and accounts.
+let openCampaignsCache: { campaigns: Campaign[]; savedAt: number } | null = null;
+let openCampaignsRequest: Promise<Campaign[]> | null = null;
+const OPEN_CAMPAIGNS_CACHE_MS = 60_000;
+
+function invalidateOpenCampaigns() {
+  openCampaignsCache = null;
+  openCampaignsRequest = null;
 }
 
-async function requestApplicationList<T>(path: string, token: string, signal?: AbortSignal) {
+export function listOpenCampaigns(force = false) {
+  if (!force && openCampaignsCache && Date.now() - openCampaignsCache.savedAt < OPEN_CAMPAIGNS_CACHE_MS) {
+    return Promise.resolve(openCampaignsCache.campaigns);
+  }
+  if (openCampaignsRequest) return openCampaignsRequest;
+
+  const pending = listCampaigns({ status: "open", cache: "no-store" })
+    .then((campaigns) => {
+      const open = campaigns.filter((campaign) => campaign.status === "open");
+      if (openCampaignsRequest === pending) openCampaignsCache = { campaigns: open, savedAt: Date.now() };
+      return open;
+    })
+    .finally(() => {
+      if (openCampaignsRequest === pending) openCampaignsRequest = null;
+    });
+  openCampaignsRequest = pending;
+  return pending;
+}
+
+async function requestList<T>(path: string, token: string, signal?: AbortSignal) {
   const items = await request<T[]>(path, { token, signal, cache: "no-store" });
   if (!Array.isArray(items)) throw new CampaignApiError(200, "Couldn't read the response. Please try again.");
   return items;
 }
 
+function isPositiveId(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+function isCampaignApplication(value: unknown): value is CampaignApplication {
+  if (!isRecord(value)) return false;
+  const { application_id, campaign_id, creator_id, status, message, creator, campaign } = value;
+  if (!isPositiveId(application_id) || !isPositiveId(campaign_id) || !isPositiveId(creator_id) ||
+      (status !== "pending" && status !== "accepted" && status !== "rejected" && status !== "withdrawn") ||
+      (message != null && typeof message !== "string")) return false;
+  if (creator != null && (!isRecord(creator) || creator.creator_id !== creator_id ||
+      typeof creator.display_name !== "string" ||
+      (creator.photo_url != null && typeof creator.photo_url !== "string"))) return false;
+  return campaign == null || (isRecord(campaign) &&
+    (campaign.campaign_id == null || campaign.campaign_id === campaign_id) &&
+    (campaign.name == null || typeof campaign.name === "string") && (campaign.status == null ||
+      campaign.status === "draft" || campaign.status === "open" || campaign.status === "closed"));
+}
+
+async function requestApplications(path: string, token: string, signal?: AbortSignal) {
+  const items = await requestList<unknown>(path, token, signal);
+  if (!items.every(isCampaignApplication)) {
+    throw new CampaignApiError(200, "Couldn't read the application list. Please try again.");
+  }
+  return items;
+}
+
 export function listMyApplications(token: string, signal?: AbortSignal) {
-  return requestApplicationList<CampaignApplication>("/api/v1/creators/me/applications", token, signal);
+  return requestApplications("/api/v1/creators/me/applications", token, signal);
 }
 
 export async function listCampaignApplications(campaignId: number, token: string, signal?: AbortSignal) {
-  const items = await requestApplicationList<CampaignApplication>(`/api/v1/campaigns/${campaignId}/applications`, token, signal);
+  const items = await requestApplications(`/api/v1/campaigns/${campaignId}/applications`, token, signal);
   return items.filter((item) => item.campaign_id === campaignId);
 }
 
 export async function applyToCampaign(campaignId: number, message: string, token: string) {
-  const application = await request<CampaignApplication | null>(`/api/v1/campaigns/${campaignId}/applications`, {
+  const application = await request<unknown>(`/api/v1/campaigns/${campaignId}/applications`, {
     method: "POST",
     body: message ? JSON.stringify({ message }) : undefined,
     token,
   });
-  if (application?.campaign_id !== campaignId || !Number.isInteger(application.application_id) ||
-      !["pending", "accepted", "rejected", "withdrawn"].includes(application.status)) {
+  if (!isCampaignApplication(application) || application.campaign_id !== campaignId) {
     throw new CampaignApiError(201, "Couldn't confirm your application.");
   }
   return application;
 }
 
 export async function decideApplication(application: CampaignApplication, decision: "accept" | "reject", token: string) {
-  const updated = await request<CampaignApplication | null>(`/api/v1/applications/${application.application_id}/${decision}`, {
+  const updated = await request<unknown>(`/api/v1/applications/${application.application_id}/${decision}`, {
     method: "POST", token,
   });
   const expectedStatus = decision === "accept" ? "accepted" : "rejected";
-  if (updated?.application_id !== application.application_id || updated.campaign_id !== application.campaign_id ||
+  if (!isCampaignApplication(updated) || updated.application_id !== application.application_id ||
+      updated.campaign_id !== application.campaign_id || updated.creator_id !== application.creator_id ||
       updated.status !== expectedStatus) {
     throw new CampaignApiError(200, "Couldn't confirm the application decision.");
   }
@@ -313,7 +357,7 @@ export async function decideApplication(application: CampaignApplication, decisi
 }
 
 export function listCampaignCreators(campaignId: number, token: string, signal?: AbortSignal) {
-  return requestApplicationList<CampaignCreator>(`/api/v1/campaigns/${campaignId}/creators`, token, signal);
+  return requestList<CampaignCreator>(`/api/v1/campaigns/${campaignId}/creators`, token, signal);
 }
 
 export async function readCampaign(campaignId: number, token: string, signal?: AbortSignal) {
@@ -340,10 +384,6 @@ export async function getCampaign(campaignId: number, token: string, signal?: Ab
   }
 }
 
-export function getBusinesses(signal: AbortSignal) {
-  return request<BusinessSummary[]>("/api/v1/businesses", { signal });
-}
-
 function createCampaign(
   input: CampaignInput,
   businessId: number,
@@ -355,7 +395,7 @@ function createCampaign(
     body: JSON.stringify(campaignBody(input, businessId)),
     token,
     signal,
-  });
+  }).finally(invalidateOpenCampaigns);
 }
 
 function updateCampaign(
@@ -369,7 +409,7 @@ function updateCampaign(
     body: JSON.stringify(updateBody(input)),
     token,
     signal,
-  });
+  }).finally(invalidateOpenCampaigns);
 }
 
 // Fields and status for a campaign that already exists. This never calls POST.

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
+import { Pencil } from "lucide-react";
 import { AppAvatar, AppButton, AppNotice } from "../../../components";
 import {
   businessOfferLabel,
@@ -8,10 +9,10 @@ import {
   type BusinessProfileUpdate,
   type BusinessSave,
 } from "../../../api/businessProfile";
-import { ApiError, getBusiness, loadCounties, type Business, type County } from "../../../api/directory";
+import { ApiError, loadBusiness, loadCounties, readCounties, type Business } from "../../../api/directory";
 import { ProfileRequestError, profileImageUrl } from "../../../api/profileRequest";
 import { expireSession, isCurrentSession, type Session } from "../../auth/session";
-import { loadOwnProfile, publishOwnProfile } from "../../auth/workspaceProfile";
+import { loadOwnProfile, publishOwnProfile, readCachedOwnProfile } from "../../auth/workspaceProfile";
 import { countyLabel } from "../shared/campaignLabels";
 import { accountBusinessIds, BusinessSwitcher, useBusinessNames, useSelectedBusiness } from "../shared/selectedBusiness";
 import { BusinessProfileForm } from "./BusinessProfileForm";
@@ -53,10 +54,11 @@ export default function BusinessAccountPage() {
 
 function BusinessAccount({ session }: { session: Session }) {
   const token = session.accessToken;
-  const [own, setOwn] = useState<BusinessProfile | null>();
-  const [counties, setCounties] = useState<County[]>([]);
+  const [own, setOwn] = useState<BusinessProfile | null | undefined>(() => readCachedOwnProfile(session, "business") ?? undefined);
+  const [counties, setCounties] = useState(() => readCounties()?.value ?? []);
   const [listed, setListed] = useState<{ id: number; profile: Business | null; missing: boolean } | null>(null);
   const [loadError, setLoadError] = useState("");
+  const [checking, setChecking] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState(false);
@@ -72,29 +74,32 @@ function BusinessAccount({ session }: { session: Session }) {
   if (own) displayNames.set(own.business_id, own.name);
 
   useEffect(() => {
-    setOwn(undefined);
+    setChecking(true);
     setLoadError("");
     setEditing(false);
     setNotice(false);
     const controller = new AbortController();
     const { signal } = controller;
-    void Promise.all([
-      loadOwnProfile(session, "business", attempt > 0).catch((error: unknown) => {
-        if (error instanceof ProfileRequestError && error.status === 404) return null;
-        throw error;
-      }),
-      loadCounties().catch(() => []),
-    ]).then(([profile, options]) => {
-      if (signal.aborted || !isCurrentSession(session)) return;
-      setOwn(profile);
-      setCounties(options);
+    void loadCounties().then((options) => {
+      if (!signal.aborted && isCurrentSession(session)) setCounties(options);
+    }).catch(() => {});
+    void loadOwnProfile(session, "business", attempt > 0).then((profile) => {
+      if (!signal.aborted && isCurrentSession(session)) setOwn(profile);
     }).catch((error: unknown) => {
       if (signal.aborted || !isCurrentSession(session)) return;
-      if (error instanceof ProfileRequestError && error.status === 401) {
-        expireSession(session);
-        return;
+      if (error instanceof ProfileRequestError) {
+        if (error.status === 404) {
+          setOwn(null);
+          return;
+        }
+        if (error.status === 401) {
+          expireSession(session);
+          return;
+        }
       }
       setLoadError("Couldn't load your business profile. Please try again.");
+    }).finally(() => {
+      if (!signal.aborted && isCurrentSession(session)) setChecking(false);
     });
     return () => controller.abort();
   }, [token, attempt]);
@@ -128,16 +133,17 @@ function BusinessAccount({ session }: { session: Session }) {
     if (!selected || !checkPublic) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void getBusiness(selected, signal).then((business) => {
-      if (!signal.aborted) {
-        const matches = business.business_id === selected;
-        setListed({ id: selected, profile: matches ? business : null, missing: !matches });
+    void loadBusiness(selected).then(({ business }) => {
+      if (!signal.aborted && isCurrentSession(session)) {
+        setListed({ id: selected, profile: business, missing: false });
       }
     }).catch((error: unknown) => {
-      if (!signal.aborted) setListed({ id: selected, profile: null, missing: error instanceof ApiError && error.status === 404 });
+      if (!signal.aborted && isCurrentSession(session)) {
+        setListed({ id: selected, profile: null, missing: error instanceof ApiError && error.status === 404 });
+      }
     });
     return () => controller.abort();
-  }, [selected, checkPublic]);
+  }, [selected, checkPublic, session]);
 
   async function onSave(update: Partial<BusinessProfileUpdate>, logo: File | null) {
     if (canEdit) return save((signal) => saveBusinessProfile(token, own, update, logo, signal));
@@ -194,11 +200,13 @@ function BusinessAccount({ session }: { session: Session }) {
                 type="button"
                 variant="secondary"
                 className="shrink-0"
+                isDisabled={checking || Boolean(loadError)}
                 onPress={() => {
                   setNotice(false);
                   setEditing(true);
                 }}
               >
+                <Pencil aria-hidden="true" className="size-4!" />
                 Edit profile
               </AppButton>
             )}

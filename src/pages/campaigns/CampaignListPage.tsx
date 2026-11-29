@@ -1,4 +1,5 @@
 import { Link } from "react-router";
+import { RotateCw } from "lucide-react";
 import { AppButton, AppNotice, EmptyState, LoadingSkeleton } from "../../components";
 import { useLiveSession } from "../auth/session";
 import { CreatorApplicationFeedback, useCreatorApplications } from "./CreatorApplications";
@@ -38,14 +39,15 @@ export default function CampaignListPage() {
         )}
 
         {load.status === "loading" ? (
-          <div className="grid gap-4 lg:grid-cols-2" aria-label="Loading campaigns">
+          <div className="grid gap-4 md:grid-cols-2" aria-label="Loading campaigns">
             <LoadingSkeleton />
-            <LoadingSkeleton />
+            <div className="hidden md:block"><LoadingSkeleton /></div>
           </div>
         ) : load.status === "error" ? (
           <div role="alert" className="space-y-3">
             <AppNotice tone="error" message="Couldn't load campaigns. Please try again." />
             <AppButton variant="secondary" onPress={retry}>
+              <RotateCw aria-hidden="true" className="size-4!" />
               Try again
             </AppButton>
           </div>

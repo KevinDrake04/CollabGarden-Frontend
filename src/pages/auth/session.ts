@@ -193,9 +193,12 @@ export function useLiveSession() {
   return session;
 }
 
+export function readVerifiedAccount(session: Session | null) {
+  return verified && sameSessionIdentity(verified.session, session) ? verified.account : null;
+}
+
 export function useVerifiedAccount(session: Session | null) {
-  const snapshot = useSyncExternalStore(watchSession, () => verified);
-  return snapshot && sameSessionIdentity(snapshot.session, session) ? snapshot.account : null;
+  return useSyncExternalStore(watchSession, () => readVerifiedAccount(session));
 }
 
 function sameSession(left: Session, right: Session) {
