@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { AuthError, fetchAccount, roleOf, type AccountRole, type Session } from "../../api/auth";
+import { AuthError, fetchAccount, roleOf, type AccountProfile, type AccountRole, type Session, type VerifiedSession } from "../../api/auth";
 
 const storageKey = "collabgarden.session";
 const expiredKey = "collabgarden.session-expired";
 const sessionEvent = "collabgarden-session";
+let verified: VerifiedSession | null = null;
 
 export type { AccountRole, Session };
 
@@ -51,13 +52,16 @@ export function readSession(): Session | null {
   }
 }
 
-export function writeSession(session: Session) {
+export function writeSession(session: Session, account?: AccountProfile) {
+  if (account) verified = { session, account };
+  else if (verified && !sameSessionIdentity(verified.session, session)) verified = null;
   sessionStorage.setItem(storageKey, JSON.stringify(session));
   sessionStorage.removeItem(expiredKey);
   notify();
 }
 
 export function clearSession() {
+  verified = null;
   sessionStorage.removeItem(storageKey);
   sessionStorage.removeItem(expiredKey);
   notify();
@@ -66,6 +70,7 @@ export function clearSession() {
 // A rejected token is removed and remembered so login can explain it.
 export function expireSession(session?: Session) {
   if (session && !isCurrentSession(session)) return;
+  verified = null;
   sessionStorage.removeItem(storageKey);
   sessionStorage.setItem(expiredKey, "1");
   notify();
@@ -188,6 +193,11 @@ export function useLiveSession() {
   return session;
 }
 
+export function useVerifiedAccount(session: Session | null) {
+  const snapshot = useSyncExternalStore(watchSession, () => verified);
+  return snapshot && sameSessionIdentity(snapshot.session, session) ? snapshot.account : null;
+}
+
 function sameSession(left: Session, right: Session) {
   return left.accessToken === right.accessToken
     && left.refreshToken === right.refreshToken
@@ -220,7 +230,11 @@ export async function verifySession(signal?: AbortSignal) {
       businessIds: account.businessIds,
     };
     if (stored.refreshToken) next.refreshToken = stored.refreshToken;
-    if (!sameSession(stored, next)) writeSession(next);
+    if (!sameSession(stored, next)) writeSession(next, account);
+    else if (!verified || !sameSessionIdentity(verified.session, next) || JSON.stringify(verified.account) !== JSON.stringify(account)) {
+      verified = { session: next, account };
+      notify();
+    }
     return { session: next, account };
   } catch (error) {
     if (signal?.aborted) throw error;

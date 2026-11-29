@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { AppAvatar, AppButton, AppNotice } from "../../../components";
 import {
-  getOwnCreatorProfile,
   saveCreatorProfile,
   type CreatorProfile,
   type CreatorProfileUpdate,
@@ -12,6 +11,7 @@ import {
 import { ApiError, countyNameForId, getCreator, loadCounties, type County } from "../../../api/directory";
 import { ProfileRequestError } from "../../../api/profileRequest";
 import { expireSession, isCurrentSession, type Session } from "../../auth/session";
+import { loadOwnProfile, publishOwnProfile } from "../../auth/workspaceProfile";
 import { CreatorProfileForm } from "./CreatorProfileForm";
 import { useProfileSave } from "../shared/useProfileSave";
 import {
@@ -47,13 +47,14 @@ export default function CreatorAccountPage() {
           key={JSON.stringify([session.userId, session.accessToken])}
           session={session}
           accountName={account.displayName}
+          creatorId={account.creatorId}
         />
       )}
     </div>
   );
 }
 
-function CreatorAccount({ session, accountName }: { session: Session; accountName: string | null }) {
+function CreatorAccount({ session, accountName, creatorId }: { session: Session; accountName: string | null; creatorId: number | null }) {
   const token = session.accessToken;
   const [profile, setProfile] = useState<CreatorProfile | null>(null);
   const [counties, setCounties] = useState<County[]>([]);
@@ -64,6 +65,7 @@ function CreatorAccount({ session, accountName }: { session: Session; accountNam
   const [notice, setNotice] = useState(false);
   const save = useProfileSave<CreatorSave["saved"]>(session, null, ({ profile: saved }, complete) => {
     setProfile(saved);
+    publishOwnProfile(session, "creator", saved);
     if (complete) {
       setEditing(false);
       setNotice(true);
@@ -78,10 +80,14 @@ function CreatorAccount({ session, accountName }: { session: Session; accountNam
     const controller = new AbortController();
     const { signal } = controller;
     void Promise.all([
-      getOwnCreatorProfile(token, signal),
+      loadOwnProfile(session, "creator", attempt > 0),
       loadCounties().catch(() => []),
     ]).then(([own, options]) => {
       if (signal.aborted || !isCurrentSession(session)) return;
+      if (creatorId != null && own.creator_id !== creatorId) {
+        setLoadError("Couldn't verify your creator profile. Please try again.");
+        return;
+      }
       setProfile(own);
       setCounties(options);
     }).catch((error: unknown) => {
@@ -93,7 +99,7 @@ function CreatorAccount({ session, accountName }: { session: Session; accountNam
       setLoadError("Couldn't load your creator profile. Please try again.");
     });
     return () => controller.abort();
-  }, [token, attempt]);
+  }, [token, attempt, creatorId]);
 
   const publicId = profile?.status === "approved" ? profile.creator_id : null;
   useEffect(() => {

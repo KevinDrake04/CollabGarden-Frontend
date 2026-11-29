@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Link } from "react-router";
 import { BadgeCheck, ClipboardList, Sparkles } from "lucide-react";
 import {
@@ -9,19 +9,18 @@ import {
   LoadingSkeleton,
 } from "../../../components";
 import {
-  CollaborationApiError,
   collaborationErrorMessage,
   deliverableStatusCounts,
+  incompleteDeliverablesMessage,
   loadCreatorCampaignDeliverables,
   type CampaignAccess,
 } from "../../../api/collaborations";
-import { CampaignApiError, getBusinesses, listOpenCampaigns, type BusinessSummary, type Campaign } from "../../../api/campaigns";
-import { loadCounties, type County } from "../../../api/directory";
-import { expireSession, isCurrentSession, type Session } from "../../auth/session";
+import { isCurrentSession, type Session } from "../../auth/session";
+import { resolveCreatorId, useWorkspaceProfile } from "../../auth/workspaceProfile";
 import { CreatorApplicationFeedback, CreatorApplicationHistory, useCreatorApplications } from "../../campaigns/CreatorApplications";
 import { DeliverableOverview } from "../shared/DeliverableOverview";
-import { OpportunityList } from "./CreatorOpportunitiesPage";
-import { useCreatorGreeting } from "./useCreatorGreeting";
+import { clearSessionIfUnauthorized } from "../shared/useRoleWorkspace";
+import { OpportunityList, useOpportunities } from "../../campaigns/OpportunityList";
 import {
   AccountCheck,
   textLinkClass,
@@ -30,86 +29,50 @@ import {
   WorkspaceAccess,
 } from "../shared/workspaceSession";
 
-type OpportunityLoad =
-  | { status: "idle" | "loading" }
-  | { status: "error"; message: string }
-  | { status: "ready"; campaigns: Campaign[]; businesses: BusinessSummary[]; counties: County[] };
-
 type DeliverableLoad =
   | { status: "idle" | "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; session: Session; access: CampaignAccess[] };
-
-function isAbort(error: unknown) {
-  return error instanceof Error && error.name === "AbortError";
-}
+  | { status: "ready"; session: Session; access: CampaignAccess[]; incomplete: boolean };
 
 export default function CreatorDashboard() {
   const { session, account, accountState, accountError, retry } = useWorkspaceSession();
   const ready = accountState === "ready" && session?.role === "creator";
   const applications = useCreatorApplications(ready ? session : null);
-  const greeting = useCreatorGreeting(ready ? account : null);
-  const [opportunities, setOpportunities] = useState<OpportunityLoad>({ status: "idle" });
-  const [opportunityAttempt, setOpportunityAttempt] = useState(0);
+  const profile = useWorkspaceProfile(session, ready ? account : null);
+  const { load: opportunities, retry: retryOpportunities } = useOpportunities(ready);
   const [deliverables, setDeliverables] = useState<DeliverableLoad>({ status: "idle" });
-  const [deliverableAttempt, setDeliverableAttempt] = useState(0);
+  const creatorId = account?.creatorId ?? null;
+  const applicationStatus = applications.load.status;
+  const acceptedCampaigns = applicationStatus === "ready" ? [...new Set(applications.load.items
+    .filter((item) => item.status === "accepted" && (creatorId == null || item.creator_id === creatorId))
+    .map((item) => item.campaign_id))].sort().join(",") : "";
+
+  // Read the latest application details on load, without rescanning for a new pending application.
+  const readDeliverables = useEffectEvent(async (active: Session, id: number | null, signal: AbortSignal) => {
+    const items = applications.load.status === "ready" ? applications.load.items : null;
+    return loadCreatorCampaignDeliverables(active, await resolveCreatorId(active, id), signal, items);
+  });
 
   useEffect(() => {
-    if (!ready) {
-      setOpportunities({ status: "idle" });
-      return;
-    }
-    const controller = new AbortController();
-    setOpportunities({ status: "loading" });
-    Promise.all([
-      listOpenCampaigns(controller.signal),
-      getBusinesses(controller.signal).catch((error: unknown) => {
-        if (isAbort(error)) throw error;
-        return [] as BusinessSummary[];
-      }),
-      loadCounties().catch(() => []),
-    ])
-      .then(([campaigns, businesses, counties]) => {
-        if (controller.signal.aborted) return;
-        setOpportunities({
-          status: "ready",
-          campaigns,
-          businesses,
-          counties,
-        });
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted || isAbort(error)) return;
-        setOpportunities({
-          status: "error",
-          message: error instanceof Error && error.message ? error.message : "Couldn't load open campaigns.",
-        });
-      });
-    return () => controller.abort();
-  }, [ready, opportunityAttempt]);
-
-  useEffect(() => {
-    if (!ready || !session) {
+    if (!ready || !session || applicationStatus === "loading") {
       setDeliverables({ status: "idle" });
       return;
     }
     const controller = new AbortController();
     setDeliverables({ status: "loading" });
-    loadCreatorCampaignDeliverables(session, controller.signal)
-      .then((access) => {
-        if (!controller.signal.aborted && isCurrentSession(session)) setDeliverables({ status: "ready", session, access });
+    readDeliverables(session, creatorId, controller.signal)
+      .then(({ access, incomplete }) => {
+        if (!controller.signal.aborted && isCurrentSession(session)) {
+          setDeliverables({ status: "ready", session, access, incomplete });
+        }
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted || !isCurrentSession(session)) return;
-        if ((error instanceof CollaborationApiError || error instanceof CampaignApiError) && error.status === 401) {
-          expireSession(session);
-          setDeliverables({ status: "idle" });
-          return;
-        }
+        if (clearSessionIfUnauthorized(error, session)) return;
         setDeliverables({ status: "error", message: collaborationErrorMessage(error) });
       });
     return () => controller.abort();
-  }, [ready, session, deliverableAttempt]);
+  }, [ready, session, creatorId, applicationStatus, acceptedCampaigns]);
 
   if (!session || session.role !== "creator") {
     return (
@@ -123,20 +86,20 @@ export default function CreatorDashboard() {
     );
   }
 
-  const displayName = greeting.displayName || session.email;
+  const displayName = profile?.name.trim() || account?.displayName;
   const openCount = opportunities.status === "ready" ? opportunities.campaigns.length : null;
   const featuredCampaigns = opportunities.status === "ready" ? opportunities.campaigns.slice(0, 3) : [];
-  const access = deliverables.status === "ready" && deliverables.session === session ? deliverables.access : null;
-  const deliverableCounts = access ? deliverableStatusCounts(access) : null;
+  const workspace = deliverables.status === "ready" && deliverables.session === session ? deliverables : null;
+  const deliverableCounts = workspace && !workspace.incomplete ? deliverableStatusCounts(workspace.access) : null;
   let deliverableStatus: "loading" | "error" | "ready" = "loading";
   if (deliverables.status === "error") deliverableStatus = "error";
-  if (access) deliverableStatus = "ready";
+  if (workspace) deliverableStatus = "ready";
 
   return (
     <div className="flex flex-col gap-8">
       <div className="max-w-2xl">
-        <h1 className={`break-words ${titleClass}`}>Welcome back, {displayName}</h1>
-        {greeting.bio && <p className="mt-2 text-base text-[var(--cg-muted)]">{greeting.bio}</p>}
+        <h1 className={`break-words ${titleClass}`}>{displayName ? `Welcome back, ${displayName}` : "Welcome back"}</h1>
+        {profile?.description?.trim() && <p className="mt-2 text-base text-[var(--cg-muted)]">{profile.description.trim()}</p>}
       </div>
 
       <AccountCheck state={accountState} message={accountError} onRetry={retry} />
@@ -144,7 +107,7 @@ export default function CreatorDashboard() {
       {ready && (
         <>
           <section aria-label="Overview">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-3 sm:gap-4">
               <DashboardStatCard
                 label="Open campaigns"
                 value={openCount ?? "-"}
@@ -170,9 +133,6 @@ export default function CreatorDashboard() {
                 View opportunities
               </Link>
             </div>
-            <p className="text-sm text-[var(--cg-muted)]">
-              Apply to open campaigns from local businesses.
-            </p>
             <CreatorApplicationFeedback applications={applications} />
             {opportunities.status === "loading" && (
               <div className="grid gap-4" aria-busy="true" aria-label="Loading open campaigns">
@@ -182,13 +142,13 @@ export default function CreatorDashboard() {
             {opportunities.status === "error" && (
               <div className="space-y-3">
                 <AppNotice tone="error" message={opportunities.message} />
-                <AppButton variant="secondary" onPress={() => setOpportunityAttempt((value) => value + 1)}>
+                <AppButton variant="secondary" onPress={retryOpportunities}>
                   Try again
                 </AppButton>
               </div>
             )}
             {opportunities.status === "ready" && opportunities.campaigns.length === 0 && (
-              <DashboardEmptyState message="No open campaigns were returned." />
+              <DashboardEmptyState title="No open campaigns" message="Check back for new collaborations from local businesses." />
             )}
             {opportunities.status === "ready" && opportunities.campaigns.length > 0 && (
               <OpportunityList
@@ -208,14 +168,15 @@ export default function CreatorDashboard() {
             )}
           </section>
 
-          <section className="flex flex-col gap-4">
-            <h2 className="text-xl font-semibold text-[var(--cg-primary-dark)]">My Deliverables</h2>
+          <section>
             <DeliverableOverview
+              title="My Deliverables"
               status={deliverableStatus}
-              access={access ?? []}
-              message={deliverables.status === "error" ? deliverables.message : ""}
-              onRetry={() => setDeliverableAttempt((value) => value + 1)}
-              emptyMessage="No deliverables yet."
+              access={workspace?.access ?? []}
+              message={deliverables.status === "error" ? deliverables.message : workspace?.incomplete ? incompleteDeliverablesMessage : ""}
+              onRetry={applications.retry}
+              emptyTitle="No deliverables yet"
+              emptyMessage="Campaigns will appear here after you’re assigned. You can create and track your work in My Deliverables."
               actionHref="/dashboard/creator/deliverables"
               actionLabel="Open deliverables"
               limit={3}

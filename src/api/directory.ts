@@ -123,9 +123,10 @@ async function getDirectory(
   selected: County[],
   counties: County[],
   signal: AbortSignal,
+  force: boolean,
 ): Promise<Saved<DirectoryEntry[]>> {
   if (type === "creator") {
-    const { value: creators, savedAt } = await loadCreators(signal);
+    const { value: creators, savedAt } = await loadCreators(signal, force);
     const selectedIds = new Set(selected.map((county) => county.county_id));
 
     const entries = creators
@@ -145,16 +146,10 @@ async function getDirectory(
 
   // Ask for each selected county with county_id, then keep one card per business.
   // county_ids on the business lists every county it operates in.
-  const targets = selected.length === 0 ? [null] : selected;
-
-  const groups = await Promise.all(
-    targets.map(async (county) => {
-      const path = county
-        ? `/api/v1/businesses?county_id=${county.county_id}`
-        : "/api/v1/businesses";
-      return get<Business[]>(path, signal);
-    }),
-  );
+  const unfiltered = selected.length === 0 ? await loadBusinessList(force) : null;
+  const groups = unfiltered ? [unfiltered.value] : await Promise.all(selected.map((county) =>
+    get<Business[]>(`/api/v1/businesses?county_id=${county.county_id}`, signal),
+  ));
 
   const unique = new Map<string, DirectoryEntry>();
   for (const businesses of groups) {
@@ -171,7 +166,7 @@ async function getDirectory(
       }
     }
   }
-  return { value: [...unique.values()], savedAt: Date.now() };
+  return { value: [...unique.values()], savedAt: unfiltered?.savedAt ?? Date.now() };
 }
 
 // In-memory only. These maps outlive page components, so going back to a
@@ -215,11 +210,31 @@ export function loadCounties(force = false) {
   return request;
 }
 
+let savedBusinesses: Saved<Business[]> | null = null;
+let businessListRequest: Promise<Saved<Business[]>> | null = null;
+
+function loadBusinessList(force = false) {
+  if (!force && savedBusinesses && isFresh(savedBusinesses.savedAt)) return Promise.resolve(savedBusinesses);
+  if (businessListRequest) return businessListRequest;
+
+  businessListRequest = get<Business[]>("/api/v1/businesses", new AbortController().signal)
+    .then((businesses) => {
+      savedBusinesses = { value: businesses, savedAt: Date.now() };
+      return savedBusinesses;
+    })
+    .finally(() => { businessListRequest = null; });
+  return businessListRequest;
+}
+
+export async function loadBusinesses() {
+  return (await loadBusinessList()).value;
+}
+
 let savedCreators: Saved<Creator[]> | null = null;
 let creatorListRequest: Promise<Saved<Creator[]>> | null = null;
 
-function loadCreators(signal: AbortSignal) {
-  if (savedCreators && isFresh(savedCreators.savedAt)) {
+function loadCreators(signal: AbortSignal, force: boolean) {
+  if (!force && savedCreators && isFresh(savedCreators.savedAt)) {
     return Promise.resolve(savedCreators);
   }
   if (creatorListRequest) return creatorListRequest;
@@ -269,7 +284,7 @@ export function readDirectory(
   };
 }
 
-export function loadDirectory(type: DirectoryType, selectedCounties: string[]) {
+export function loadDirectory(type: DirectoryType, selectedCounties: string[], force = false) {
   const key = directoryCacheKey(type, selectedCounties);
   const pending = directoryRequests.get(key);
   if (pending) return pending;
@@ -289,7 +304,7 @@ export function loadDirectory(type: DirectoryType, selectedCounties: string[]) {
         directoryCache.delete(key);
         throw new Error("The county list is missing a selected county.");
       }
-      return getDirectory(type, selected, counties, controller.signal);
+      return getDirectory(type, selected, counties, controller.signal, force);
     })
     .then((saved) => {
       directoryCache.set(key, saved);

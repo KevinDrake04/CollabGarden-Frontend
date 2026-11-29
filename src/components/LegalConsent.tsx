@@ -1,4 +1,5 @@
 import { Link } from "react-router";
+import { Check } from "lucide-react";
 
 // Retained for the upcoming backend agreement field.
 export const legalAgreementVersion = "2026-11-23";
@@ -27,19 +28,22 @@ export function LegalConsent({
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-start gap-2">
-        <input
-          id={id}
-          name="legalConsent"
-          type="checkbox"
-          checked={checked}
-          disabled={disabled}
-          required
-          aria-required="true"
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? errorId : undefined}
-          onChange={(event) => onChange(event.target.checked)}
-          className="cg-focus mt-0.5 size-4 shrink-0 accent-[var(--cg-primary)]"
-        />
+        <div className="relative mt-0.5 size-4 shrink-0">
+          <input
+            id={id}
+            name="legalConsent"
+            type="checkbox"
+            checked={checked}
+            disabled={disabled}
+            required
+            aria-required="true"
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
+            onChange={(event) => onChange(event.target.checked)}
+            className="cg-focus peer block size-full appearance-none rounded-sm border border-[var(--cg-muted)] bg-white checked:border-[var(--cg-primary)] checked:bg-[var(--cg-primary)] aria-invalid:border-[var(--cg-error)] disabled:opacity-60 forced-colors:appearance-auto"
+          />
+          <Check size={12} aria-hidden="true" className="pointer-events-none absolute inset-0 m-auto hidden text-white peer-checked:block forced-colors:peer-checked:hidden" />
+        </div>
         <label htmlFor={id} className="text-sm text-[var(--cg-text)]">
           I agree to the{" "}
           <Link to="/terms" target="_blank" rel="noopener noreferrer" className={linkClass}>
@@ -54,9 +58,9 @@ export function LegalConsent({
         </label>
       </div>
       {error && (
-        <p id={errorId} role="alert" className="m-0 text-xs text-[var(--cg-error)]">
+        <div id={errorId} role="alert" className="m-0 text-xs text-[var(--cg-error)]">
           {error}
-        </p>
+        </div>
       )}
     </div>
   );

@@ -1,10 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { AppAvatar, AppButton, AppNotice } from "../../../components";
-import { verifiedBusinessIds } from "../../../api/auth";
 import {
   businessOfferLabel,
-  getOwnBusinessProfile,
   saveBusinessProfile,
   type BusinessProfile,
   type BusinessProfileUpdate,
@@ -13,8 +11,9 @@ import {
 import { ApiError, getBusiness, loadCounties, type Business, type County } from "../../../api/directory";
 import { ProfileRequestError, profileImageUrl } from "../../../api/profileRequest";
 import { expireSession, isCurrentSession, type Session } from "../../auth/session";
+import { loadOwnProfile, publishOwnProfile } from "../../auth/workspaceProfile";
 import { countyLabel } from "../shared/campaignLabels";
-import { BusinessSwitcher, useBusinessNames, useSelectedBusiness } from "../shared/selectedBusiness";
+import { accountBusinessIds, BusinessSwitcher, useBusinessNames, useSelectedBusiness } from "../shared/selectedBusiness";
 import { BusinessProfileForm } from "./BusinessProfileForm";
 import { useProfileSave } from "../shared/useProfileSave";
 import {
@@ -64,8 +63,7 @@ function BusinessAccount({ session }: { session: Session }) {
   const refreshOwnOnReturn = useRef(false);
   const ownLoaded = own !== undefined;
   const ownId = own?.business_id;
-  const ids = verifiedBusinessIds(session);
-  if (ownId != null && !ids.includes(ownId)) ids.push(ownId);
+  const ids = accountBusinessIds(session, ownId);
   const { selected, choose } = useSelectedBusiness(
     session.userId, ids, ownId ?? session.businessId, ownLoaded,
   );
@@ -81,7 +79,7 @@ function BusinessAccount({ session }: { session: Session }) {
     const controller = new AbortController();
     const { signal } = controller;
     void Promise.all([
-      getOwnBusinessProfile(token, signal).catch((error: unknown) => {
+      loadOwnProfile(session, "business", attempt > 0).catch((error: unknown) => {
         if (error instanceof ProfileRequestError && error.status === 404) return null;
         throw error;
       }),
@@ -105,6 +103,7 @@ function BusinessAccount({ session }: { session: Session }) {
   const checkPublic = selected != null && (!canEdit || own.status === "approved");
   const save = useProfileSave<BusinessSave["saved"]>(session, selected, ({ profile: saved }, complete) => {
     setOwn(saved);
+    publishOwnProfile(session, "business", saved);
     if (complete) {
       setEditing(false);
       setNotice(true);

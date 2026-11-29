@@ -184,7 +184,7 @@ export default function DirectoryPage() {
       let entries: DirectoryEntry[] | null;
       let loadFailed = false;
       try {
-        entries = await loadDirectory(type, counties);
+        entries = await loadDirectory(type, counties, forceRefresh);
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") return;
         // A failed county lookup can invalidate the saved list before retry.

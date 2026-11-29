@@ -59,8 +59,8 @@ export default function LoginPage() {
     setSubmitting(true);
     setMessage("");
     try {
-      const session = await login(trimmedEmail, password);
-      writeSession(session);
+      const { session, account } = await login(trimmedEmail, password);
+      writeSession(session, account);
       setPassword("");
       const requested = location.state && typeof location.state === "object" && "from" in location.state
         ? location.state.from

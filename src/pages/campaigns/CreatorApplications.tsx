@@ -156,15 +156,15 @@ export function CreatorApplicationAction({ campaignId, session, application, onR
   }
 
   if (application) {
-    return <div aria-live="polite"><ApplicationStatusChip status={application.status} showContext /></div>;
+    return <div className="max-w-60 justify-self-start @md:justify-self-end" aria-live="polite"><ApplicationStatusChip status={application.status} showContext /></div>;
   }
 
   if (!expanded) {
-    return <AppButton className="self-start" variant="secondary" onPress={() => setExpanded(true)}>Apply</AppButton>;
+    return <AppButton className="justify-self-start @md:justify-self-end" variant="secondary" onPress={() => setExpanded(true)}>Apply</AppButton>;
   }
 
   return (
-    <form className="min-w-0 space-y-3 border-t border-[var(--cg-border)] pt-3" onSubmit={submit}>
+    <form className="col-span-full min-w-0 space-y-3 border-t border-[var(--cg-border)] pt-3" onSubmit={submit}>
       <AppTextarea
         label="Application message (optional)"
         value={message}

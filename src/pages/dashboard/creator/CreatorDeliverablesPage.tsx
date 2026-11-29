@@ -17,11 +17,13 @@ import {
   type DeliverableInput,
 } from "../../../components";
 import {
+  CollaborationApiError,
   collaborationErrorMessage,
   createDeliverable,
   getDeliverable,
+  getCampaignDeliverables,
+  incompleteDeliverablesMessage,
   isUncertainDeliverableWrite,
-  loadCampaignDeliverables,
   submitDeliverable,
   updateDeliverable,
   upsertDeliverable,
@@ -74,7 +76,7 @@ function LoadingBlock({ label }: { label: string }) {
 
 export default function CreatorDeliverablesPage() {
   const returnPath = "/dashboard/creator/deliverables";
-  const { view, reload, updateAccess, account } = useRoleWorkspace("creator");
+  const { view, reload, updateAccess } = useRoleWorkspace("creator");
 
   return (
     <div className={pageClass}>
@@ -135,7 +137,6 @@ export default function CreatorDeliverablesPage() {
         <CreatorWorkspace
           key={`${view.workspace.session.userId}:${view.workspace.session.accessToken}`}
           workspace={view.workspace}
-          creatorId={account?.creatorId ?? null}
           onAccess={updateAccess}
           reload={reload}
         />
@@ -146,12 +147,10 @@ export default function CreatorDeliverablesPage() {
 
 function CreatorWorkspace({
   workspace,
-  creatorId,
   onAccess,
   reload,
 }: {
   workspace: CollaborationWorkspace;
-  creatorId: number | null;
   onAccess: (
     update: (access: CollaborationWorkspace["access"]) => CollaborationWorkspace["access"],
   ) => void;
@@ -162,14 +161,16 @@ function CreatorWorkspace({
   const [editor, setEditor] = useState<Editor | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const busy = useRef(false);
-  const { session } = workspace;
+  const { session, creatorId } = workspace;
   const createKey = `collabgarden.pendingDeliverables.${session.userId}`;
   const [pendingCreates, setPendingCreates] = useState(() => readPendingCreates(createKey));
   const [retryableCreates, setRetryableCreates] = useState<Partial<Record<number, string>>>({});
   const available = workspace.access.filter((entry) => !entry.error);
+  const assigned = available.filter((entry) => entry.canCreate);
   const denied = workspace.access.filter((entry) => entry.error);
-  const addReason = available.length === 0
-    ? "Add a deliverable once a campaign is available."
+  const addReason = assigned.length === 0
+    ? workspace.incomplete ? "Reload to check for campaigns where you can add a deliverable."
+      : "You can add deliverables once you’re assigned to a campaign."
     : "";
   const formPending = pending?.action !== "check" && pending?.id == null ? pending?.action ?? null : null;
   const editing = editor?.kind === "edit" ? editor.deliverable : null;
@@ -189,6 +190,12 @@ function CreatorWorkspace({
 
   function place(deliverable: Deliverable) {
     onAccess((access) => upsertDeliverable(access, deliverable));
+  }
+
+  function confirmOwner(deliverable: Deliverable, campaignId: number) {
+    if (deliverable.creator_id !== creatorId || deliverable.campaign_id !== campaignId) {
+      throw new CollaborationApiError(200, "The response did not match this creator and campaign.");
+    }
   }
 
   function rememberCreate(campaignId: number, draft: PendingCreate | null, replacingId?: string) {
@@ -212,6 +219,7 @@ function CreatorWorkspace({
     activeCreates.add(attempt.requestId);
     try {
       const saved = await createDeliverable(campaignId, attempt.content, session.accessToken);
+      confirmOwner(saved, campaignId);
       if (!isCurrentSession(session) || !rememberCreate(campaignId, null, attempt.requestId)) return null;
       return saved;
     } catch (error) {
@@ -232,7 +240,7 @@ function CreatorWorkspace({
   async function save(input: DeliverableInput, action: "save" | "submit") {
     if (busy.current || !editor || !isCurrentSession(session)) return;
     const campaign = input.kind === "create"
-      ? available.find(({ campaign }) => campaign.campaign_id === input.campaignId)
+      ? assigned.find(({ campaign }) => campaign.campaign_id === input.campaignId)
       : null;
     if (input.kind === "create" && (!campaign || readPendingCreates(createKey)[input.campaignId])) {
       setFormError(campaign ? "Check the previous draft before creating another for this campaign." : "Choose an available campaign.");
@@ -254,6 +262,7 @@ function CreatorWorkspace({
         if (!saved) return;
       } else if (input.kind === "edit" && editing && Object.keys(input.changes).length > 0) {
         saved = await updateDeliverable(editing.deliverable_id, input.changes, session.accessToken);
+        confirmOwner(saved, editing.campaign_id);
       }
 
       if (!isCurrentSession(session)) return;
@@ -294,7 +303,7 @@ function CreatorWorkspace({
 
   async function checkDraft(campaignId: number, retry = false) {
     const entry = available.find(({ campaign }) => campaign.campaign_id === campaignId);
-    if (!entry || busy.current || !isCurrentSession(session)) return;
+    if (!entry || creatorId == null || (retry && !entry.canCreate) || busy.current || !isCurrentSession(session)) return;
     const stored = readPendingCreates(createKey);
     const draft = stored[campaignId];
     if (!draft) {
@@ -307,17 +316,16 @@ function CreatorWorkspace({
     setFeedback(null);
     setRetryableCreates((current) => ({ ...current, [campaignId]: undefined }));
     try {
-      const [fresh] = await loadCampaignDeliverables([entry.campaign], session);
+      const fresh = await getCampaignDeliverables(campaignId, session.accessToken);
       if (!isCurrentSession(session)) return;
       const current = readPendingCreates(createKey);
       if (current[campaignId]?.requestId !== draft.requestId) {
         setPendingCreates(current);
         return;
       }
-      if (!fresh || fresh.error) throw new Error(fresh?.error ?? "Could not read this campaign's deliverables.");
-      onAccess((access) => access.map((item) => item.campaign.campaign_id === campaignId ? fresh : item));
-      const matches = fresh.deliverables.filter((item) =>
-        item.campaign_id === campaignId && (creatorId == null || item.creator_id === creatorId) &&
+      const deliverables = fresh.filter((item) => item.creator_id === creatorId);
+      onAccess((access) => access.map((item) => item.campaign.campaign_id === campaignId ? { ...item, deliverables } : item));
+      const matches = deliverables.filter((item) =>
         !draft.previousIds.includes(item.deliverable_id) && matchesDraft(item, draft.content),
       );
       if (matches.length === 1) {
@@ -332,9 +340,11 @@ function CreatorWorkspace({
         if (!saved || !isCurrentSession(session)) return;
         place(saved);
         showFeedback({ tone: "success", message: `Draft saved for "${saved.title}". Status is ${deliverableStatusLabel(saved.status)}.` });
-      } else {
+      } else if (entry.canCreate) {
         setRetryableCreates((current) => ({ ...current, [campaignId]: draft.requestId }));
         showFeedback({ tone: "info", message: "No matching draft was found. Retry will check again before saving the same details. The original save could still finish." });
+      } else {
+        showFeedback({ tone: "info", message: "No matching draft was found for this campaign." });
       }
     } catch (error) {
       if (!isCurrentSession(session) || clearSessionIfUnauthorized(error, session)) return;
@@ -350,10 +360,12 @@ function CreatorWorkspace({
     let updated: Deliverable;
     try {
       updated = await submitDeliverable(id, session.accessToken);
+      confirmOwner(updated, deliverable.campaign_id);
     } catch (error) {
       if (!isUncertainDeliverableWrite(error) || !isCurrentSession(session)) throw error;
       updated = await getDeliverable(id, session.accessToken);
       if (updated.deliverable_id !== id || updated.status !== "submitted") throw error;
+      confirmOwner(updated, deliverable.campaign_id);
     }
     if (!isCurrentSession(session)) return;
     place(updated);
@@ -380,7 +392,7 @@ function CreatorWorkspace({
   }
 
   const initialValues: DeliverableFormValues = {
-    campaignId: String(editing?.campaign_id ?? available[0]?.campaign.campaign_id ?? ""),
+    campaignId: String(editing?.campaign_id ?? assigned[0]?.campaign.campaign_id ?? ""),
     title: editing?.title ?? "",
     description: editing?.description ?? "",
     attachments: editing
@@ -406,13 +418,13 @@ function CreatorWorkspace({
         )}
       </div>
 
-      {available.filter(({ campaign }) => pendingCreates[campaign.campaign_id]).map(({ campaign }) => (
+      {available.filter(({ campaign }) => pendingCreates[campaign.campaign_id]).map(({ campaign, canCreate }) => (
         <div key={campaign.campaign_id} className="flex flex-wrap items-center gap-2">
           <span className="text-sm">Check the previous draft for {campaign.name}.</span>
           <AppButton variant="secondary" isDisabled={pending !== null} onPress={() => checkDraft(campaign.campaign_id)}>
             {pending?.action === "check" && pending.id === campaign.campaign_id ? "Checking..." : "Check saved draft"}
           </AppButton>
-          {retryableCreates[campaign.campaign_id] === pendingCreates[campaign.campaign_id].requestId && (
+          {canCreate && retryableCreates[campaign.campaign_id] === pendingCreates[campaign.campaign_id].requestId && (
             <AppButton variant="secondary" isDisabled={pending !== null} onPress={() => checkDraft(campaign.campaign_id, true)}>
               Retry draft creation
             </AppButton>
@@ -427,17 +439,16 @@ function CreatorWorkspace({
           message={`${entry.campaign.name}: ${entry.error}`}
         />
       ))}
+      {workspace.incomplete && <AppNotice tone="error" message={incompleteDeliverablesMessage} />}
 
-      {available.length === 0 ? (
+      {available.length === 0 && !workspace.incomplete && (
         <EmptyState
-          title="No campaigns"
-          description={
-            workspace.access.length === 0
-              ? "No campaigns are ready for a deliverable yet."
-              : "Deliverables could not be loaded."
-          }
+          title="No assigned campaigns yet"
+          description="When a business assigns you to a campaign, you can create and submit deliverables here."
+          action={<Link to="/dashboard/creator/opportunities" className={linkClass}>Browse opportunities</Link>}
         />
-      ) : (
+      )}
+      {available.length > 0 && (
         <section className="flex flex-col gap-3">
           <h2 className={headingClass}>Campaigns ({available.length})</h2>
           {available.map((entry) => {
@@ -471,12 +482,14 @@ function CreatorWorkspace({
         {addReason && <p className="text-sm">{addReason}</p>}
       </div>
 
-      <StatusGroups
-        workspace={workspace}
-        pending={pending}
-        onEdit={(deliverable) => openEditor({ kind: "edit", deliverable })}
-        onSubmit={submitExisting}
-      />
+      {available.some((entry) => entry.deliverables.length > 0) && (
+        <StatusGroups
+          workspace={workspace}
+          pending={pending}
+          onEdit={(deliverable) => openEditor({ kind: "edit", deliverable })}
+          onSubmit={submitExisting}
+        />
+      )}
 
       {editor && (
         <Modal>
@@ -497,7 +510,7 @@ function CreatorWorkspace({
                 <Modal.Body>
                   <DeliverableForm
                     initialValues={initialValues}
-                    campaigns={editing ? undefined : available.map((entry) => ({
+                    campaigns={editing ? undefined : assigned.map((entry) => ({
                       value: String(entry.campaign.campaign_id),
                       label: entry.campaign.name,
                     }))}

@@ -71,7 +71,7 @@ export type CampaignApplication = {
   status: ApplicationStatus;
   message?: string | null;
   creator?: CampaignCreator | null;
-  campaign?: { name: string } | null;
+  campaign?: { campaign_id?: number; name: string; status?: CampaignStatus } | null;
 };
 
 export const applicationMessageLimit = 1000;
@@ -316,18 +316,21 @@ export function listCampaignCreators(campaignId: number, token: string, signal?:
   return requestApplicationList<CampaignCreator>(`/api/v1/campaigns/${campaignId}/creators`, token, signal);
 }
 
+export async function readCampaign(campaignId: number, token: string, signal?: AbortSignal) {
+  const body = await request<unknown>(`/api/v1/campaigns/${campaignId}`, { token, signal });
+  const campaign = parseCampaign(body, { allowIncomplete: true });
+  if (!campaign || campaign.campaign_id !== campaignId) {
+    throw new CampaignApiError(200, "Campaign was not in the expected format.");
+  }
+  return campaign;
+}
+
 export async function getCampaign(campaignId: number, token: string, signal?: AbortSignal) {
   if (!Number.isInteger(campaignId) || campaignId < 1) {
     throw new CampaignApiError(404, "This draft could not be found.");
   }
-
   try {
-    const body = await request<unknown>(`/api/v1/campaigns/${campaignId}`, { token, signal });
-    const campaign = parseCampaign(body, { allowIncomplete: true });
-    if (!campaign || campaign.campaign_id !== campaignId) {
-      throw new CampaignApiError(200, "Campaign was not in the expected format.");
-    }
-    return campaign;
+    return await readCampaign(campaignId, token, signal);
   } catch (error) {
     if (!(error instanceof CampaignApiError) || error.status !== 404) throw error;
     const listed = await listCampaigns({ token, signal });
