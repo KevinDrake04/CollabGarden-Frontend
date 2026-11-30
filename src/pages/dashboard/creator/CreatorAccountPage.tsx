@@ -1,17 +1,18 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
+import { Pencil } from "lucide-react";
 import { AppAvatar, AppButton, AppNotice } from "../../../components";
 import {
-  getOwnCreatorProfile,
   saveCreatorProfile,
   type CreatorProfile,
   type CreatorProfileUpdate,
   type CreatorSamplePostEdit,
   type CreatorSave,
 } from "../../../api/creatorProfile";
-import { ApiError, countyNameForId, getCreator, loadCounties, type County } from "../../../api/directory";
+import { ApiError, countyNameForId, loadCreator, loadCounties, readCounties } from "../../../api/directory";
 import { ProfileRequestError } from "../../../api/profileRequest";
 import { expireSession, isCurrentSession, type Session } from "../../auth/session";
+import { loadOwnProfile, publishOwnProfile, readCachedOwnProfile } from "../../auth/workspaceProfile";
 import { CreatorProfileForm } from "./CreatorProfileForm";
 import { useProfileSave } from "../shared/useProfileSave";
 import {
@@ -47,23 +48,29 @@ export default function CreatorAccountPage() {
           key={JSON.stringify([session.userId, session.accessToken])}
           session={session}
           accountName={account.displayName}
+          creatorId={account.creatorId}
         />
       )}
     </div>
   );
 }
 
-function CreatorAccount({ session, accountName }: { session: Session; accountName: string | null }) {
+function CreatorAccount({ session, accountName, creatorId }: { session: Session; accountName: string | null; creatorId: number | null }) {
   const token = session.accessToken;
-  const [profile, setProfile] = useState<CreatorProfile | null>(null);
-  const [counties, setCounties] = useState<County[]>([]);
+  const [profile, setProfile] = useState<CreatorProfile | null>(() => {
+    const cached = readCachedOwnProfile(session, "creator");
+    return cached && (creatorId == null || cached.creator_id === creatorId) ? cached : null;
+  });
+  const [counties, setCounties] = useState(() => readCounties()?.value ?? []);
   const [publiclyListed, setPubliclyListed] = useState<boolean | null>(null);
   const [loadError, setLoadError] = useState("");
+  const [checking, setChecking] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState(false);
   const save = useProfileSave<CreatorSave["saved"]>(session, null, ({ profile: saved }, complete) => {
     setProfile(saved);
+    publishOwnProfile(session, "creator", saved);
     if (complete) {
       setEditing(false);
       setNotice(true);
@@ -71,29 +78,36 @@ function CreatorAccount({ session, accountName }: { session: Session; accountNam
   });
 
   useEffect(() => {
-    setProfile(null);
+    setChecking(true);
     setLoadError("");
     setEditing(false);
     setNotice(false);
     const controller = new AbortController();
     const { signal } = controller;
-    void Promise.all([
-      getOwnCreatorProfile(token, signal),
-      loadCounties().catch(() => []),
-    ]).then(([own, options]) => {
+    void loadCounties().then((options) => {
+      if (!signal.aborted && isCurrentSession(session)) setCounties(options);
+    }).catch(() => {});
+    void loadOwnProfile(session, "creator", attempt > 0).then((own) => {
       if (signal.aborted || !isCurrentSession(session)) return;
+      if (creatorId != null && own.creator_id !== creatorId) {
+        setProfile(null);
+        setLoadError("Couldn't verify your creator profile. Please try again.");
+        return;
+      }
       setProfile(own);
-      setCounties(options);
     }).catch((error: unknown) => {
       if (signal.aborted || !isCurrentSession(session)) return;
       if (error instanceof ProfileRequestError && error.status === 401) {
         expireSession(session);
         return;
       }
+      if (error instanceof ProfileRequestError && error.status === 404) setProfile(null);
       setLoadError("Couldn't load your creator profile. Please try again.");
+    }).finally(() => {
+      if (!signal.aborted && isCurrentSession(session)) setChecking(false);
     });
     return () => controller.abort();
-  }, [token, attempt]);
+  }, [token, attempt, creatorId]);
 
   const publicId = profile?.status === "approved" ? profile.creator_id : null;
   useEffect(() => {
@@ -101,8 +115,8 @@ function CreatorAccount({ session, accountName }: { session: Session; accountNam
     if (publicId == null) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void getCreator(publicId, signal).then((listed) => {
-      if (!signal.aborted && isCurrentSession(session)) setPubliclyListed(listed.creator_id === publicId);
+    void loadCreator(publicId).then(() => {
+      if (!signal.aborted && isCurrentSession(session)) setPubliclyListed(true);
     }).catch((error: unknown) => {
       if (!signal.aborted && isCurrentSession(session) && error instanceof ApiError && error.status === 404) {
         setPubliclyListed(false);
@@ -146,11 +160,13 @@ function CreatorAccount({ session, accountName }: { session: Session; accountNam
                 type="button"
                 variant="secondary"
                 className="shrink-0"
+                isDisabled={checking || Boolean(loadError)}
                 onPress={() => {
                   setNotice(false);
                   setEditing(true);
                 }}
               >
+                <Pencil aria-hidden="true" className="size-4!" />
                 Edit profile
               </AppButton>
             )}

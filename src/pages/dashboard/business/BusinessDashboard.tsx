@@ -18,12 +18,13 @@ import {
   type CampaignAccess,
 } from "../../../api/collaborations";
 import type { Campaign } from "../../../api/campaigns";
-import { getBusiness, loadCounties, type Business, type County } from "../../../api/directory";
+import { loadCounties, type County } from "../../../api/directory";
 import { expireSession, isCurrentSession } from "../../auth/session";
+import { useOwnProfile, useWorkspaceProfile } from "../../auth/workspaceProfile";
 import { CampaignApplications } from "./CampaignApplications";
 import { useBusinessCampaigns } from "./useBusinessCampaigns";
 import { DeliverableOverview } from "../shared/DeliverableOverview";
-import { campaignNote, countyLabel, dateLabel, statusLabel } from "../shared/campaignLabels";
+import { countyLabel, dateLabel, requirementsLabel, statusLabel } from "../shared/campaignLabels";
 import { businessSearch, BusinessSwitcher, useBusinessNames, useSelectedBusiness } from "../shared/selectedBusiness";
 import {
   AccountCheck,
@@ -38,7 +39,7 @@ type DeliverableLoad =
   | { status: "error"; message: string }
   | { status: "ready"; session: Session; businessId: number; access: CampaignAccess[] };
 
-export function CampaignStack({
+export function CampaignGrid({
   campaigns,
   counties,
   session,
@@ -49,9 +50,8 @@ export function CampaignStack({
 }) {
   const navigate = useNavigate();
   return (
-    <div className="grid grid-cols-1 gap-4">
+    <div className="grid gap-4 md:grid-cols-2">
       {campaigns.map((campaign) => {
-        const note = campaignNote(campaign);
         const draft = campaign.status === "draft";
         return (
           <CampaignCard
@@ -61,7 +61,8 @@ export function CampaignStack({
             status={statusLabel(campaign.status)}
             location={countyLabel(campaign.county_ids, counties)}
             date={dateLabel(campaign)}
-            note={note || undefined}
+            offer={campaign.offer_type}
+            note={requirementsLabel(campaign.deliverable_requirements)}
             actionLabel={draft ? "Edit draft" : undefined}
             onAction={draft ? () => navigate(`/campaigns/${campaign.campaign_id}/edit`) : undefined}
           >
@@ -80,7 +81,7 @@ export function CampaignStack({
 }
 
 export default function BusinessDashboard() {
-  const { session, accountState, accountError, retry } = useWorkspaceSession();
+  const { session, account, accountState, accountError, retry } = useWorkspaceSession();
   const ids = session?.role === "business" ? verifiedBusinessIds(session) : [];
   const hasBusinesses = ids.length > 0;
   const ready = accountState === "ready" && session?.role === "business";
@@ -88,7 +89,8 @@ export default function BusinessDashboard() {
   const names = useBusinessNames(ready && ids.length > 1 ? ids : []);
   const { load: campaignLoad, retry: retryCampaigns } = useBusinessCampaigns(ready ? session : null);
   const [counties, setCounties] = useState<County[]>([]);
-  const [profile, setProfile] = useState<{ session: Session; business: Business } | null>(null);
+  const ownBusiness = useOwnProfile(ready ? session : null, "business");
+  const profile = useWorkspaceProfile(session, ready ? account : null, selected, ownBusiness);
   const [deliverables, setDeliverables] = useState<DeliverableLoad>({ status: "idle" });
   const [deliverableAttempt, setDeliverableAttempt] = useState(0);
   const selectedCampaigns = useMemo(() => campaignLoad.status === "ready"
@@ -103,21 +105,6 @@ export default function BusinessDashboard() {
     }).catch(() => {});
     return () => controller.abort();
   }, [ready, hasBusinesses]);
-
-  useEffect(() => {
-    if (!ready || !session || selected == null) return;
-    const controller = new AbortController();
-    getBusiness(selected, controller.signal)
-      .then((business) => {
-        if (!controller.signal.aborted && isCurrentSession(session)) {
-          setProfile(business.business_id === selected ? { session, business } : null);
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setProfile(null);
-      });
-    return () => controller.abort();
-  }, [ready, session, selected]);
 
   useEffect(() => {
     if (!ready || !session || selected == null || !selectedCampaigns) {
@@ -156,17 +143,16 @@ export default function BusinessDashboard() {
     );
   }
 
-  const selectedProfile = profile?.session === session && profile.business.business_id === selected
-    ? profile.business
-    : null;
-  const knownName = selectedProfile?.name.trim() || (selected != null ? names.get(selected) : undefined);
+  const knownName = profile?.name.trim() || (selected != null ? names.get(selected) : undefined)
+    || (selected === account?.businessId || ids.length < 2 ? account?.displayName : null);
   const campaigns = selectedCampaigns ?? [];
   const openCount = selectedCampaigns ? campaigns.filter((campaign) => campaign.status === "open").length : null;
   const scopedDeliverables = deliverables.status === "ready" && deliverables.session === session &&
     deliverables.businessId === selected
     ? deliverables.access
     : null;
-  const submittedCount = scopedDeliverables ? deliverableStatusCounts(scopedDeliverables).submitted : null;
+  const submittedCount = scopedDeliverables?.every((entry) => !entry.error)
+    ? deliverableStatusCounts(scopedDeliverables).submitted : null;
   const query = businessSearch(selected);
   let deliverableStatus: "loading" | "error" | "ready" = "loading";
   if (deliverables.status === "error" || campaignLoad.status === "error") deliverableStatus = "error";
@@ -176,11 +162,11 @@ export default function BusinessDashboard() {
     <div className="flex flex-col gap-8">
       <div className="flex max-w-2xl flex-col gap-5">
         <div>
-          <h1 className={titleClass}>
-            {ready && knownName ? `Welcome, ${knownName}` : "Welcome"}
+          <h1 className={`break-words ${titleClass}`}>
+            {ready && knownName ? `Welcome back, ${knownName}` : "Welcome back"}
           </h1>
-          {selectedProfile?.description?.trim() && (
-            <p className="mt-2 text-base text-[var(--cg-muted)]">{selectedProfile.description.trim()}</p>
+          {profile?.description?.trim() && (
+            <p className="mt-2 text-base text-[var(--cg-muted)]">{profile.description.trim()}</p>
           )}
         </div>
         {ready && (
@@ -200,7 +186,7 @@ export default function BusinessDashboard() {
       {ready && ids.length > 0 && (
         <>
           <section aria-label="Overview">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-3 md:grid-cols-3 md:gap-4">
               <DashboardStatCard
                 label="Open campaigns"
                 value={openCount ?? "-"}
@@ -227,8 +213,9 @@ export default function BusinessDashboard() {
               </Link>
             </div>
             {campaignLoad.status === "loading" && (
-              <div className="grid gap-4" aria-busy="true" aria-label="Loading campaigns">
+              <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading campaigns">
                 <LoadingSkeleton lines={3} />
+                <div className="hidden md:block"><LoadingSkeleton lines={3} /></div>
               </div>
             )}
             {campaignLoad.status === "error" && (
@@ -240,16 +227,16 @@ export default function BusinessDashboard() {
               </div>
             )}
             {campaignLoad.status === "ready" && campaigns.length === 0 && (
-              <DashboardEmptyState message="No campaigns were returned for this business." />
+              <DashboardEmptyState title="No campaigns yet" message="Create a campaign from My Campaigns to start working with creators." />
             )}
             {campaignLoad.status === "ready" && campaigns.length > 0 && (
-              <CampaignStack campaigns={campaigns.slice(0, 3)} counties={counties} session={session} />
+              <CampaignGrid campaigns={campaigns.slice(0, 3)} counties={counties} session={session} />
             )}
           </section>
 
-          <section className="flex flex-col gap-4">
-            <h2 className="text-xl font-semibold text-[var(--cg-primary-dark)]">Collaborations</h2>
+          <section>
             <DeliverableOverview
+              title="Collaborations"
               status={deliverableStatus}
               access={scopedDeliverables ?? []}
               message={campaignLoad.status === "error" ? campaignLoad.message : deliverables.status === "error" ? deliverables.message : ""}
@@ -257,7 +244,8 @@ export default function BusinessDashboard() {
                 if (campaignLoad.status === "error") retryCampaigns();
                 else setDeliverableAttempt((value) => value + 1);
               }}
-              emptyMessage="No deliverables were returned for this business."
+              emptyTitle="No deliverables yet"
+              emptyMessage="Deliverables will appear here when creators share work for your campaigns."
               actionHref={`/dashboard/business/review${query}`}
               actionLabel="Review deliverables"
               limit={3}

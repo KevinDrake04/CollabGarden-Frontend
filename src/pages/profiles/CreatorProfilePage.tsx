@@ -4,7 +4,6 @@ import { ArrowUpRight, Users } from "lucide-react";
 import {
   ApiError,
   countyNameForId,
-  isFresh,
   loadCreator,
   readCreator,
   type County,
@@ -24,6 +23,7 @@ import {
   isAbortError,
   parseProfileId,
   useDiscoverReturn,
+  useProfileCounties,
   type ProfileLoadStatus,
 } from "./ProfileChrome";
 
@@ -136,9 +136,9 @@ export default function CreatorProfilePage() {
     routeId ? (initial ? "ready" : "loading") : "missing",
   );
   const [creator, setCreator] = useState<Creator | null>(initial?.creator ?? null);
-  const [counties, setCounties] = useState<County[]>(initial?.counties ?? []);
   const [refreshNote, setRefreshNote] = useState("");
   const [retry, setRetry] = useState(0);
+  const counties = useProfileCounties(routeId, retry);
   const handledRetry = useRef(retry);
   const idRef = useRef(routeId);
   idRef.current = routeId;
@@ -152,11 +152,9 @@ export default function CreatorProfilePage() {
       setStatus("missing");
     } else if (saved) {
       setCreator(saved.creator);
-      setCounties(saved.counties);
       setStatus("ready");
     } else {
       setCreator(null);
-      setCounties([]);
       setStatus("loading");
     }
   }
@@ -165,16 +163,13 @@ export default function CreatorProfilePage() {
     if (!routeId) return;
     const forceRefresh = handledRetry.current !== retry;
     handledRetry.current = retry;
-    const saved = readCreator(routeId);
-    if (saved && isFresh(saved.savedAt) && !forceRefresh) return;
 
     let active = true;
     const requestedId = routeId;
-    loadCreator(requestedId)
+    loadCreator(requestedId, forceRefresh)
       .then((next) => {
         if (!active || idRef.current !== requestedId) return;
         setCreator(next.creator);
-        setCounties(next.counties);
         setStatus("ready");
         setRefreshNote("");
       })
@@ -183,7 +178,6 @@ export default function CreatorProfilePage() {
         const latest = readCreator(requestedId);
         if (latest) {
           setCreator(latest.creator);
-          setCounties(latest.counties);
           setStatus("ready");
           setRefreshNote("Couldn't refresh this profile. Showing the last results.");
           return;

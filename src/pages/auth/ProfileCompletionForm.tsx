@@ -116,21 +116,15 @@ export function ProfileCompletionForm({
         }
       />
       {!isBusiness && (
-        <div>
-          <CreatorSocialLinks
-            links={links}
-            onChange={(next) => {
-              onDraftChange({ ...draft, links: next });
-              setSocialError((current) => current ? requiredCreatorLinkError(next) : "");
-            }}
-            disabled={submitting}
-          />
-          {socialError && (
-            <div role="alert" className="mt-2 text-xs text-[var(--cg-error)]">
-              {socialError}
-            </div>
-          )}
-        </div>
+        <CreatorSocialLinks
+          links={links}
+          onChange={(next) => {
+            onDraftChange({ ...draft, links: next });
+            setSocialError((current) => current ? requiredCreatorLinkError(next) : "");
+          }}
+          disabled={submitting}
+          error={socialError}
+        />
       )}
       <p className="m-0 text-sm text-[var(--cg-muted)]">
         Profiles need approval before they appear in the public directory.

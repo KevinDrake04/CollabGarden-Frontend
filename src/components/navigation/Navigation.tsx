@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { Menu, X, type LucideIcon } from "lucide-react";
 import { CountiesMenu } from "./CountiesMenu";
+import { AppAvatar } from "../ui/Avatar";
 
 export interface NavItem {
   label: string;
@@ -28,6 +29,9 @@ interface PublicNavbarProps {
   links: NavItem[];
   account?: { label: string; to: string };
   identity?: string;
+  identityName?: string;
+  identityImage?: string;
+  identityTo?: string;
   action?: PublicAction;
   navLabel?: string;
 }
@@ -125,6 +129,9 @@ export function PublicNavbar({
   links,
   account,
   identity,
+  identityName,
+  identityImage,
+  identityTo,
   action,
   navLabel = "Public",
 }: PublicNavbarProps) {
@@ -157,8 +164,17 @@ export function PublicNavbar({
           <CountiesMenu />
         </nav>
 
-        <div className="hidden items-center justify-self-end gap-4 lg:flex">
-          {identity && (
+        <div className="hidden items-center justify-self-end gap-3 lg:flex">
+          {identity && identityTo && (
+            <Link to={identityTo} className={`${focusClass} flex items-center gap-2 rounded-lg no-underline`} aria-label={`Account, ${identity}`}>
+              <AppAvatar name={identityName || identity} imageUrl={identityImage} size="sm" decorative />
+              <div className="max-w-28 min-w-0 leading-tight xl:max-w-36">
+                {identityName && <div className="truncate text-sm font-semibold text-[var(--cg-text)]">{identityName}</div>}
+                <div className="truncate text-xs text-[var(--cg-muted)]" title={identity}>{identity}</div>
+              </div>
+            </Link>
+          )}
+          {identity && !identityTo && (
             <span className="hidden max-w-48 truncate text-sm text-[var(--cg-muted)] xl:inline" title={identity}>
               {identity}
             </span>
@@ -179,16 +195,23 @@ export function PublicNavbar({
           )}
         </div>
 
-        <button
-          type="button"
-          className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--cg-border)] bg-white text-[var(--cg-primary-dark)] lg:hidden ${focusClass}`}
-          aria-expanded={open}
-          aria-controls={open ? mobileNavId : undefined}
-          aria-label={open ? "Close menu" : "Open menu"}
-          onClick={() => setOpen((value) => !value)}
-        >
-          {open ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
-        </button>
+        <div className="flex shrink-0 items-center gap-2 lg:hidden">
+          {identity && identityTo && (
+            <Link to={identityTo} className={`${focusClass} flex size-10 items-center justify-center rounded-lg`} aria-label={`Account, ${identity}`}>
+              <AppAvatar name={identityName || identity} imageUrl={identityImage} size="sm" decorative />
+            </Link>
+          )}
+          <button
+            type="button"
+            className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--cg-border)] bg-white text-[var(--cg-primary-dark)] ${focusClass}`}
+            aria-expanded={open}
+            aria-controls={open ? mobileNavId : undefined}
+            aria-label={open ? "Close menu" : "Open menu"}
+            onClick={() => setOpen((value) => !value)}
+          >
+            {open ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
+          </button>
+        </div>
       </div>
 
       {open && (
@@ -200,7 +223,10 @@ export function PublicNavbar({
           <PublicLinks links={links} onSelect={() => setOpen(false)} />
           <CountiesMenu variant="inline" onNavigate={() => setOpen(false)} />
           {identity && (
-            <p className="break-all px-3 py-2 text-sm text-[var(--cg-muted)]">{identity}</p>
+            <div className="min-w-0 px-3 py-2">
+              {identityName && <div className="break-words text-sm font-semibold text-[var(--cg-text)]">{identityName}</div>}
+              <div className="break-all text-sm text-[var(--cg-muted)]">{identity}</div>
+            </div>
           )}
           {account && (
             <NavLink

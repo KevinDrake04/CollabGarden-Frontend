@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { Modal } from "@heroui/react";
+import { X } from "lucide-react";
 import {
   applicationMessageLimit,
   applyToCampaign,
@@ -7,8 +9,18 @@ import {
   shouldRecheckApplication,
   type CampaignApplication,
 } from "../../api/campaigns";
-import { AppButton, AppNotice, AppTextarea, DashboardEmptyState } from "../../components";
-import { expireSession, isCurrentSession, sameSessionIdentity, type Session } from "../auth/session";
+import {
+  AppAvatar,
+  AppButton,
+  AppNotice,
+  AppTextarea,
+  CampaignMetadata,
+  DashboardEmptyState,
+  type OpportunityCardProps,
+} from "../../components";
+import {
+  expireSession, isCurrentSession, readVerifiedAccount, sameSessionIdentity, useVerifiedAccount, watchSession, type Session,
+} from "../auth/session";
 import { ApplicationStatusChip } from "./ApplicationStatus";
 
 type ApplicationLoad =
@@ -16,29 +28,98 @@ type ApplicationLoad =
   | { status: "error"; message: string }
   | { status: "ready"; items: CampaignApplication[] };
 
+type ApplicationMutation =
+  | { phase: "submitting" | "checking" | "needs-check"; message: string; error?: string }
+  | { phase: "confirmed"; application: CampaignApplication };
+
+type MutationScope = { session: Session; campaigns: ReadonlyMap<number, ApplicationMutation> };
+
+// Only writes and their outcomes outlive an application entry point.
+const emptyMutations: ReadonlyMap<number, ApplicationMutation> = new Map();
+const mutationListeners = new Set<() => void>();
+let mutationScope: MutationScope | null = null;
+
+function subscribeToMutations(listener: () => void) {
+  mutationListeners.add(listener);
+  return () => { mutationListeners.delete(listener); };
+}
+
+function notifyMutations() {
+  for (const listener of mutationListeners) listener();
+}
+
+watchSession(() => {
+  if (mutationScope && !isCurrentSession(mutationScope.session)) {
+    mutationScope = null;
+    notifyMutations();
+  }
+});
+
+function currentMutationScope(session: Session) {
+  if (session.role !== "creator" || !isCurrentSession(session)) return null;
+  if (!mutationScope || !sameSessionIdentity(mutationScope.session, session)) {
+    mutationScope = { session, campaigns: emptyMutations };
+  }
+  return mutationScope;
+}
+
+function setMutation(scope: MutationScope, campaignId: number, mutation?: ApplicationMutation) {
+  if (mutationScope !== scope || !isCurrentSession(scope.session)) return;
+  const campaigns = new Map(scope.campaigns);
+  if (mutation) campaigns.set(campaignId, mutation);
+  else campaigns.delete(campaignId);
+  scope.campaigns = campaigns;
+  notifyMutations();
+}
+
 export function useCreatorApplications(session: Session | null) {
   const [result, setResult] = useState<{ session: Session; load: ApplicationLoad } | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const load: ApplicationLoad = result && session && sameSessionIdentity(result.session, session)
+  const creatorId = useVerifiedAccount(session)?.creatorId ?? null;
+  const mutations = useSyncExternalStore(subscribeToMutations, () =>
+    mutationScope && sameSessionIdentity(mutationScope.session, session) ? mutationScope.campaigns : emptyMutations);
+  let load: ApplicationLoad = result && session && sameSessionIdentity(result.session, session)
     ? result.load
     : { status: "loading" };
 
+  if (load.status === "ready") {
+    const items = creatorId == null ? load.items : load.items.filter((item) => item.creator_id === creatorId);
+    const listed = new Set(items.map((item) => item.campaign_id));
+    // A list read may have started before a confirmed application was saved.
+    const confirmed = [...mutations.values()].flatMap((mutation) =>
+      mutation.phase === "confirmed" && !listed.has(mutation.application.campaign_id) &&
+      (creatorId == null || mutation.application.creator_id === creatorId) ? [mutation.application] : []);
+    load = { status: "ready", items: [...confirmed, ...items] };
+  }
+
   const reload = useCallback(async (signal?: AbortSignal) => {
     if (!session || !isCurrentSession(session)) return;
+    const scope = mutationScope;
+    const stillCurrent = () => !signal?.aborted && isCurrentSession(session) && (signal != null || mutationScope === scope);
     try {
       const items = await listMyApplications(session.accessToken, signal);
-      if (signal?.aborted || !isCurrentSession(session)) return;
+      if (!stillCurrent()) return;
+      if (scope && sameSessionIdentity(scope.session, session)) {
+        const creatorId = readVerifiedAccount(session)?.creatorId;
+        for (const item of items) {
+          if (scope.campaigns.get(item.campaign_id)?.phase === "needs-check" &&
+              (creatorId == null || item.creator_id === creatorId)) {
+            setMutation(scope, item.campaign_id, { phase: "confirmed", application: item });
+          }
+        }
+      }
       setResult((current) => {
         if (signal || !current || !sameSessionIdentity(current.session, session) || current.load.status !== "ready") {
           return { session, load: { status: "ready", items } };
         }
-        // Another card may have applied successfully while this read was in flight.
-        const recent = current.load.items.filter((item) => !items.some((fresh) => fresh.campaign_id === item.campaign_id));
+        // An explicit status check can return a stale snapshot of other applications.
+        const listed = new Set(items.map((item) => item.campaign_id));
+        const recent = current.load.items.filter((item) => !listed.has(item.campaign_id));
         return { session, load: { status: "ready", items: [...recent, ...items] } };
       });
       return items;
     } catch (error) {
-      if (signal?.aborted || !isCurrentSession(session)) return;
+      if (!stillCurrent()) return;
       if (error instanceof CampaignApiError && error.status === 401) {
         expireSession(session);
         return;
@@ -61,21 +142,8 @@ export function useCreatorApplications(session: Session | null) {
     return () => controller.abort();
   }, [session, reload, attempt]);
 
-  function record(application: CampaignApplication) {
-    if (!session || !isCurrentSession(session)) return;
-    setResult((current) => current && sameSessionIdentity(current.session, session) && current.load.status === "ready"
-      ? {
-          session,
-          load: {
-            status: "ready",
-            items: [application, ...current.load.items.filter((item) => item.campaign_id !== application.campaign_id)],
-          },
-        }
-      : current);
-  }
-
   return {
-    load, record, reload,
+    load, mutations, reload,
     retry: () => {
       setResult(null);
       setAttempt((current) => current + 1);
@@ -98,99 +166,170 @@ export function CreatorApplicationFeedback({ applications }: {
   );
 }
 
-export function CreatorApplicationAction({ campaignId, session, application, onRecord, reload }: {
+type CreatorApplicationActionProps = Pick<
+  OpportunityCardProps,
+  "businessName" | "imageUrl" | "title" | "location" | "date" | "offer" | "requirements"
+> & {
   campaignId: number;
   session: Session;
   application?: CampaignApplication;
-  onRecord: (application: CampaignApplication) => void;
+  mutation?: ApplicationMutation;
   reload: () => Promise<CampaignApplication[] | undefined>;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const [message, setMessage] = useState("");
-  const [form, setForm] = useState<{ phase: "idle" | "submitting" | "checking" | "needs-check"; error?: string }>({ phase: "idle" });
-  const submitting = useRef(false);
-  const working = form.phase === "submitting" || form.phase === "checking";
-  const needsStatusCheck = form.phase === "needs-check";
+};
+
+export function CreatorApplicationAction({
+  campaignId, businessName, imageUrl, title, location, date, offer, requirements,
+  session, application, mutation, reload,
+}: CreatorApplicationActionProps) {
+  const [open, setOpen] = useState(false);
+  const unfinished = mutation?.phase === "confirmed" ? undefined : mutation;
+  const [message, setMessage] = useState(unfinished?.message ?? "");
+  const [error, setError] = useState<string>();
+  const statusRef = useRef<HTMLDivElement>(null);
+  const restoreFocusToStatus = useRef(false);
+  const phase = unfinished?.phase;
+  const working = phase === "submitting" || phase === "checking";
+  const needsStatusCheck = phase === "needs-check";
+  const triggerPending = working && !open;
+  const progressLabel = phase === "checking" ? "Checking..." : "Submitting...";
+  const formError = unfinished?.error ?? error;
   const trimmedMessage = message.trim();
   const messageError = Array.from(trimmedMessage).length > applicationMessageLimit
     ? `Use ${applicationMessageLimit.toLocaleString("en-US")} characters or fewer.`
     : undefined;
 
-  async function checkStatus(error?: string) {
-    setForm({ phase: "checking", error });
+  useEffect(() => {
+    if (application && restoreFocusToStatus.current) {
+      // The application status replaces the Apply button after confirmation.
+      restoreFocusToStatus.current = false;
+      setOpen(false);
+      statusRef.current?.focus();
+    }
+  }, [application]);
+
+  function changeOpen(next: boolean) {
+    if (!next && working) return;
+    restoreFocusToStatus.current = next;
+    setOpen(next);
+  }
+
+  async function checkStatus(scope: MutationScope, draft: string, failureMessage?: string) {
+    setMutation(scope, campaignId, { phase: "checking", message: draft, error: failureMessage });
     try {
       const items = await reload();
-      if (!items || !isCurrentSession(session)) return;
-      setForm({ phase: "idle", error });
+      if (!items || mutationScope !== scope || !isCurrentSession(session)) return;
+      const creatorId = readVerifiedAccount(session)?.creatorId;
+      const confirmed = items.find((item) => item.campaign_id === campaignId &&
+        (creatorId == null || item.creator_id === creatorId));
+      setError(confirmed ? undefined : failureMessage);
+      setMutation(scope, campaignId, confirmed ? { phase: "confirmed", application: confirmed } : undefined);
     } catch {
-      if (isCurrentSession(session)) setForm({ phase: "needs-check", error });
+      setMutation(scope, campaignId, { phase: "needs-check", message: draft, error: failureMessage });
+    }
+  }
+
+  function retryStatusCheck() {
+    const scope = currentMutationScope(session);
+    const pending = scope?.campaigns.get(campaignId);
+    if (scope && pending?.phase === "needs-check") {
+      void checkStatus(scope, pending.message, pending.error);
     }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current || form.phase !== "idle" || application || messageError || !isCurrentSession(session)) return;
-    submitting.current = true;
-    setForm({ phase: "submitting" });
+    const scope = currentMutationScope(session);
+    if (!scope || scope.campaigns.has(campaignId) || application || messageError) return;
+    setError(undefined);
+    setMutation(scope, campaignId, { phase: "submitting", message });
     try {
       const updated = await applyToCampaign(campaignId, trimmedMessage, session.accessToken);
-      if (!isCurrentSession(session)) return;
-      onRecord(updated);
-      setForm({ phase: "idle" });
+      const creatorId = readVerifiedAccount(session)?.creatorId;
+      if (creatorId != null && updated.creator_id !== creatorId) {
+        throw new CampaignApiError(201, "Couldn't confirm your application.");
+      }
+      setMutation(scope, campaignId, { phase: "confirmed", application: updated });
     } catch (failure) {
-      if (!isCurrentSession(session)) return;
+      if (mutationScope !== scope || !isCurrentSession(session)) return;
       if (failure instanceof CampaignApiError && failure.status === 401) {
         expireSession(session);
         return;
       }
-      const error = failure instanceof CampaignApiError ? failure.message : "Couldn't submit your application.";
+      const failureMessage = failure instanceof CampaignApiError ? failure.message : "Couldn't submit your application.";
       // A duplicate or an uncertain response can mean an application already exists.
       if (shouldRecheckApplication(failure)) {
-        await checkStatus(error);
+        await checkStatus(scope, message, failureMessage);
       } else {
-        setForm({ phase: "idle", error });
+        setError(failureMessage);
+        setMutation(scope, campaignId);
       }
-    } finally {
-      submitting.current = false;
     }
   }
 
   if (application) {
-    return <div aria-live="polite"><ApplicationStatusChip status={application.status} showContext /></div>;
-  }
-
-  if (!expanded) {
-    return <AppButton className="self-start" variant="secondary" onPress={() => setExpanded(true)}>Apply</AppButton>;
+    return (
+      <div ref={statusRef} tabIndex={-1} aria-live="polite" className="cg-focus rounded-lg">
+        <ApplicationStatusChip status={application.status} showContext />
+      </div>
+    );
   }
 
   return (
-    <form className="min-w-0 space-y-3 border-t border-[var(--cg-border)] pt-3" onSubmit={submit}>
-      <AppTextarea
-        label="Application message (optional)"
-        value={message}
-        onChange={setMessage}
-        helper="Up to 1,000 characters."
-        error={messageError}
-        disabled={working || needsStatusCheck}
-        rows={3}
-      />
-      {form.error && <AppNotice tone="error" message={form.error} />}
-      {needsStatusCheck && <p role="status" className="text-sm">Check your application status before submitting again.</p>}
-      <div className="flex flex-wrap gap-2">
-        {needsStatusCheck || form.phase === "checking" ? (
-          <AppButton isDisabled={working} onPress={() => void checkStatus(form.error)}>
-            {form.phase === "checking" ? "Checking..." : "Check application status"}
-          </AppButton>
-        ) : (
-          <AppButton type="submit" isDisabled={working || Boolean(messageError)}>
-            {working ? "Submitting..." : "Submit application"}
-          </AppButton>
-        )}
-        <AppButton variant="secondary" isDisabled={working || needsStatusCheck} onPress={() => setExpanded(false)}>
-          Cancel
-        </AppButton>
-      </div>
-    </form>
+    <Modal isOpen={open} onOpenChange={changeOpen}>
+      <AppButton isPending={triggerPending}>
+        {triggerPending ? progressLabel : "Apply"}
+      </AppButton>
+      <Modal.Backdrop isDismissable={false} isKeyboardDismissDisabled={working}>
+        <Modal.Container size="md" placement="center">
+          <Modal.Dialog className="p-4 sm:p-6">
+            <Modal.Header className="shrink-0 pr-8">
+              <Modal.Heading className="text-lg font-bold text-[var(--cg-primary-dark)]">
+                Apply to campaign
+              </Modal.Heading>
+              <Modal.CloseTrigger aria-label="Close application" isDisabled={working}>
+                <X size={18} aria-hidden="true" />
+              </Modal.CloseTrigger>
+            </Modal.Header>
+            <form className="mt-3 flex min-h-0 flex-col" onSubmit={submit}>
+              <Modal.Body className="space-y-4">
+                <div className="space-y-2 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-background)] p-3">
+                  <div className="flex items-center gap-2.5 text-sm font-semibold text-[var(--cg-primary)]">
+                    <AppAvatar name={businessName} imageUrl={imageUrl} size="sm" decorative />
+                    <span className="min-w-0 wrap-anywhere">{businessName}</span>
+                  </div>
+                  <p className="wrap-anywhere text-base font-bold text-[var(--cg-primary-dark)]">{title}</p>
+                  <CampaignMetadata location={location} date={date} offer={offer} />
+                  {requirements && <p className="wrap-anywhere text-xs text-[var(--cg-text)]">{requirements}</p>}
+                </div>
+                <AppTextarea
+                  label="Application message (optional)"
+                  value={message}
+                  onChange={setMessage}
+                  helper="Up to 1,000 characters."
+                  error={messageError}
+                  disabled={working || needsStatusCheck}
+                  rows={3}
+                />
+                {formError && <AppNotice tone="error" message={formError} />}
+                {needsStatusCheck && <p role="status" className="text-sm">Check your application status before submitting again.</p>}
+              </Modal.Body>
+              <Modal.Footer className="shrink-0 flex-wrap">
+                <AppButton slot="close" variant="neutral" isDisabled={working}>Cancel</AppButton>
+                {needsStatusCheck || phase === "checking" ? (
+                  <AppButton isPending={working} onPress={retryStatusCheck}>
+                    {working ? "Checking..." : "Check application status"}
+                  </AppButton>
+                ) : (
+                  <AppButton type="submit" isPending={working} isDisabled={Boolean(messageError)}>
+                    {working ? "Submitting..." : "Submit application"}
+                  </AppButton>
+                )}
+              </Modal.Footer>
+            </form>
+          </Modal.Dialog>
+        </Modal.Container>
+      </Modal.Backdrop>
+    </Modal>
   );
 }
 
@@ -209,10 +348,10 @@ export function CreatorApplicationHistory({ items, visibleCampaignIds, limit }: 
         <>
           {remaining.length === 0 && <p className="text-sm text-[var(--cg-muted)]">Your applications are shown on the campaigns above.</p>}
           {remaining.length > 0 && (
-            <ul className="space-y-2">
+            <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {remaining.map((item) => (
-                <li key={item.application_id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--cg-border)] bg-white p-4">
-                  <strong className="min-w-0 break-words">{item.campaign?.name || `Campaign ${item.campaign_id}`}</strong>
+                <li key={item.application_id} className="flex min-w-0 flex-col items-start justify-between gap-3 rounded-xl border border-[var(--cg-border)] bg-white p-4">
+                  <strong className="max-w-full wrap-anywhere">{item.campaign?.name || `Campaign ${item.campaign_id}`}</strong>
                   <ApplicationStatusChip status={item.status} showContext />
                 </li>
               ))}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { verifiedBusinessIds, type AccountRole, type Session } from "../../../api/auth";
 import { CampaignApiError } from "../../../api/campaigns";
+import { ProfileRequestError } from "../../../api/profileRequest";
 import {
   CollaborationApiError,
   collaborationErrorMessage,
@@ -10,6 +11,7 @@ import {
   type CollaborationWorkspace,
 } from "../../../api/collaborations";
 import { expireSession, isCurrentSession, readSessionExpired } from "../../auth/session";
+import { resolveCreatorId } from "../../auth/workspaceProfile";
 import { useBusinessCampaigns } from "../business/useBusinessCampaigns";
 import { useSelectedBusiness } from "./selectedBusiness";
 import { useWorkspaceSession } from "./workspaceSession";
@@ -23,14 +25,15 @@ type RoleWorkspaceView =
   | { kind: "ready"; workspace: CollaborationWorkspace };
 
 export function clearSessionIfUnauthorized(error: unknown, session: Session) {
-  if (!(error instanceof CollaborationApiError || error instanceof CampaignApiError) || error.status !== 401) {
+  if (!(error instanceof CollaborationApiError || error instanceof CampaignApiError || error instanceof ProfileRequestError) || error.status !== 401) {
     return false;
   }
   expireSession(session);
   return true;
 }
 
-type WorkspaceLoad = { kind: "error"; message: string } | { kind: "ready"; access: CollaborationWorkspace["access"] };
+type WorkspaceLoad = { kind: "error"; message: string }
+  | { kind: "ready"; access: CollaborationWorkspace["access"]; creatorId?: number; incomplete?: boolean };
 
 export function useRoleWorkspace(expectedRole: "creator" | "business") {
   const account = useWorkspaceSession();
@@ -46,26 +49,28 @@ export function useRoleWorkspace(expectedRole: "creator" | "business") {
   const [names, setNames] = useState<{ session: Session; items: CollaborationWorkspace["creatorNames"] } | null>(null);
   const load = result?.session === active && result.businessId === selected ? result.load : null;
   const hasBusiness = selected != null;
+  const creatorId = account.account?.creatorId ?? null;
 
   useEffect(() => {
-    if (!active || (active.role === "business" && !hasBusiness)) return;
+    if (!business || !hasBusiness) return;
     const controller = new AbortController();
     listCreatorNames(controller.signal).then((items) => {
-      if (!controller.signal.aborted && isCurrentSession(active)) setNames({ session: active, items });
+      if (!controller.signal.aborted && isCurrentSession(business)) setNames({ session: business, items });
     }).catch(() => {});
     return () => controller.abort();
-  }, [active, hasBusiness]);
+  }, [business, hasBusiness]);
 
   useEffect(() => {
     if (!active || (active.role === "business" && (!campaigns || selected == null))) return;
     const controller = new AbortController();
     const request = campaigns && active.role === "business"
       ? loadCampaignDeliverables(campaigns.filter((campaign) => campaign.business_id === selected), active, controller.signal)
-      : loadCreatorCampaignDeliverables(active, controller.signal);
+        .then((access) => ({ access }))
+      : resolveCreatorId(active, creatorId).then((id) => loadCreatorCampaignDeliverables(active, id, controller.signal));
 
-    request.then((access) => {
+    request.then((data) => {
       if (controller.signal.aborted || !isCurrentSession(active)) return;
-      setResult({ session: active, businessId: selected, load: { kind: "ready", access } });
+      setResult({ session: active, businessId: selected, load: { kind: "ready", ...data } });
     }).catch((error: unknown) => {
       if (controller.signal.aborted || !isCurrentSession(active) || clearSessionIfUnauthorized(error, active)) return;
       setResult({
@@ -73,14 +78,14 @@ export function useRoleWorkspace(expectedRole: "creator" | "business") {
       });
     });
     return () => controller.abort();
-  }, [active, campaigns, selected, retry]);
+  }, [active, campaigns, selected, retry, creatorId]);
 
   function updateAccess(
     update: (access: CollaborationWorkspace["access"]) => CollaborationWorkspace["access"],
   ) {
     if (!active || !isCurrentSession(active)) return;
     setResult((current) => current?.session === active && current.businessId === selected && current.load.kind === "ready"
-      ? { ...current, load: { kind: "ready", access: update(current.load.access) } }
+      ? { ...current, load: { ...current.load, access: update(current.load.access) } }
       : current);
   }
 
@@ -99,11 +104,19 @@ export function useRoleWorkspace(expectedRole: "creator" | "business") {
   else if (business && campaignLoad.status === "error") view = { kind: "error", message: campaignLoad.message };
   else if (load?.kind === "error") view = load;
   else if (load?.kind === "ready" || (business && !hasBusiness)) {
+    const ownName = account.account?.displayName;
+    const creatorNames = names?.session === session ? names.items : {};
     view = {
       kind: "ready",
-      workspace: { session, access: load?.access ?? [], creatorNames: names?.session === session ? names.items : {} },
+      workspace: {
+        session,
+        access: load?.access ?? [],
+        creatorId: load?.creatorId,
+        incomplete: load?.incomplete,
+        creatorNames: load?.creatorId != null && ownName ? { [load.creatorId]: ownName } : creatorNames,
+      },
     };
   } else view = { kind: "loading" };
 
-  return { view, reload, updateAccess, active, ids, selected, choose, account: account.account };
+  return { view, reload, updateAccess, active, ids, selected, choose };
 }

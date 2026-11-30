@@ -97,6 +97,8 @@ export type AccountProfile = {
   displayName: string | null;
 };
 
+export type VerifiedSession = { session: Session; account: AccountProfile };
+
 export function parseAccount(body: unknown): AccountProfile {
   const account = accountRecord(body);
   if (!account) {
@@ -185,7 +187,7 @@ async function sessionFromTokens(input: {
   refreshToken: string;
   fallbackEmail: string;
   expectedUserId: string;
-}): Promise<Session> {
+}): Promise<VerifiedSession> {
   const account = await fetchAccount(input.accessToken);
   if (input.expectedUserId && account.id !== input.expectedUserId) {
     throw new AuthError(200, "The account response did not match the signed-in user.");
@@ -200,10 +202,10 @@ async function sessionFromTokens(input: {
     businessIds: account.businessIds,
   };
   if (input.refreshToken) session.refreshToken = input.refreshToken;
-  return session;
+  return { session, account };
 }
 
-export async function login(email: string, password: string): Promise<Session> {
+export async function login(email: string, password: string): Promise<VerifiedSession> {
   const response = await postAuth("login", { email, password });
   const body = await readBody(response);
   if (!response.ok) throw new AuthError(response.status, errorMessage(response.status, body));
@@ -279,7 +281,7 @@ export async function signup(input: SignupInput): Promise<SignupResult> {
   if (!parsed.accessToken) return { status: "created" };
 
   try {
-    const session = await sessionFromTokens({
+    const { session } = await sessionFromTokens({
       accessToken: parsed.accessToken,
       refreshToken: parsed.refreshToken,
       fallbackEmail: parsed.email || input.email,

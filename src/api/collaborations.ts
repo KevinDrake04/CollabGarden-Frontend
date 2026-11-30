@@ -1,7 +1,10 @@
 /// <reference types="vite/client" />
 
 import { verifiedBusinessIds, type Session } from "./auth";
-import { listCampaigns, type Campaign } from "./campaigns";
+import {
+  CampaignApiError, listCampaignCreators, listCampaigns, listMyApplications, readCampaign,
+  type Campaign, type CampaignApplication,
+} from "./campaigns";
 
 // Callers pass a session. Requests send its access token, and a 401 is returned
 // to the caller. A business only loads deliverables for its verified business ids.
@@ -42,16 +45,21 @@ export type DeliverableWrite = {
   attachments: { attachment_type: AttachmentType; url: string }[];
 };
 
+type WorkspaceCampaign = Pick<Campaign, "campaign_id" | "name" | "description"> & { status: Campaign["status"] | null };
+
 export type CampaignAccess = {
-  campaign: Campaign;
+  campaign: WorkspaceCampaign;
   deliverables: Deliverable[];
   error: string | null;
+  canCreate?: boolean;
 };
 
 export type CollaborationWorkspace = {
   session: Session;
   access: CampaignAccess[];
   creatorNames: Record<number, string>;
+  creatorId?: number;
+  incomplete?: boolean;
 };
 
 export class CollaborationApiError extends Error {
@@ -214,51 +222,107 @@ export async function listCreatorNames(signal: AbortSignal) {
   }
 }
 
-function campaignsForAccount(campaigns: Campaign[], session: Session) {
-  if (session.role !== "business") return campaigns;
+export async function getCampaignDeliverables(campaignId: number, token: string, signal?: AbortSignal) {
+  const body = await request(`/api/v1/campaigns/${campaignId}/deliverables`, { token, signal });
+  if (!Array.isArray(body)) throw new CollaborationApiError(200, "Deliverable list was not in the expected format.");
+  return body.map(parseDeliverable).filter((item) => item.campaign_id === campaignId);
+}
+
+export async function loadCampaignDeliverables(campaigns: Campaign[], session: Session, signal?: AbortSignal) {
   const allowed = new Set(verifiedBusinessIds(session));
-  return campaigns.filter((campaign) => allowed.has(campaign.business_id));
-}
-
-async function loadCampaign(
-  campaign: Campaign,
-  token: string,
-  role: Session["role"],
-  signal?: AbortSignal,
-): Promise<CampaignAccess | null> {
-  try {
-    const body = await request(`/api/v1/campaigns/${campaign.campaign_id}/deliverables`, { token, signal });
-    if (!Array.isArray(body)) {
-      return {
-        campaign,
-        deliverables: [],
-        error: "Deliverable list was not in the expected format.",
-      };
+  return Promise.all(campaigns.filter((campaign) => allowed.has(campaign.business_id)).map(async (campaign): Promise<CampaignAccess> => {
+    try {
+      const deliverables = await getCampaignDeliverables(campaign.campaign_id, session.accessToken, signal);
+      return { campaign, deliverables, error: null };
+    } catch (error) {
+      if (isAbortError(error) || !(error instanceof CollaborationApiError) || error.status === 401) throw error;
+      return { campaign, deliverables: [], error: error.message };
     }
-    return { campaign, deliverables: body.map(parseDeliverable), error: null };
-  } catch (error) {
-    if (isAbortError(error)) throw error;
-    if (!(error instanceof CollaborationApiError)) throw error;
-    if (error.status === 401) throw error;
-    if (role !== "business" && (error.status === 403 || error.status === 404)) return null;
-    return { campaign, deliverables: [], error: error.message };
+  }));
+}
+
+function readFailure(result: PromiseSettledResult<unknown>) {
+  if (result.status === "fulfilled") return null;
+  const { reason } = result;
+  if (isAbortError(reason) || ((reason instanceof CampaignApiError || reason instanceof CollaborationApiError) && reason.status === 401)) {
+    throw reason;
   }
+  return reason as unknown;
 }
 
-export async function loadCampaignDeliverables(
-  campaigns: Campaign[],
+function accessDenied(error: unknown) {
+  return (error instanceof CampaignApiError || error instanceof CollaborationApiError) && (error.status === 403 || error.status === 404);
+}
+
+export const incompleteDeliverablesMessage = "Some assignments or deliverables could not be loaded. Try again to check for missing work.";
+
+export async function loadCreatorCampaignDeliverables(
   session: Session,
-  signal?: AbortSignal,
+  creatorId: number,
+  signal: AbortSignal,
+  applications?: CampaignApplication[] | null,
 ) {
-  const access = await Promise.all(campaignsForAccount(campaigns, session).map((campaign) =>
-    loadCampaign(campaign, session.accessToken, session.role, signal),
-  ));
-  return access.filter((entry): entry is CampaignAccess => entry !== null);
-}
+  const token = session.accessToken;
+  const [campaigns, items] = await Promise.allSettled([
+    listCampaigns({ token, signal, cache: "no-store" }),
+    applications === undefined ? listMyApplications(token, signal) : applications,
+  ]);
+  readFailure(campaigns);
+  readFailure(items);
 
-export async function loadCreatorCampaignDeliverables(session: Session, signal: AbortSignal) {
-  const campaigns = await listCampaigns({ token: session.accessToken, signal, cache: "no-store" });
-  return loadCampaignDeliverables(campaigns, session, signal);
+  const candidates = new Map<number, WorkspaceCampaign | null>();
+  if (campaigns.status === "fulfilled") {
+    for (const campaign of campaigns.value) candidates.set(campaign.campaign_id, campaign);
+  }
+  const accepted = new Set<number>();
+  if (items.status === "fulfilled") {
+    for (const item of items.value ?? []) {
+      if (item?.creator_id !== creatorId || !Number.isInteger(item.campaign_id) || item.campaign_id < 1) continue;
+      const id = item.campaign_id;
+      if (item.status === "accepted") accepted.add(id);
+      if (candidates.get(id)) continue;
+      const summary = item.campaign;
+      const name = summary?.name?.trim();
+      const status = summary?.status;
+      const usable = name && (summary?.campaign_id == null || summary.campaign_id === id)
+        && (status === "open" || status === "closed" || status === "draft");
+      candidates.set(id, usable ? { campaign_id: id, name, description: null, status } : null);
+    }
+  }
+
+  const results = await Promise.all([...candidates].map(async ([id, summary]) => {
+    const acceptedApplication = accepted.has(id);
+    const [rows, roster] = await Promise.allSettled([
+      getCampaignDeliverables(id, token, signal),
+      acceptedApplication ? [] : listCampaignCreators(id, token, signal),
+    ]);
+    const rowsError = readFailure(rows);
+    const rosterError = readFailure(roster);
+    const assigned = acceptedApplication || (roster.status === "fulfilled" && roster.value.some((item) => item?.creator_id === creatorId));
+    const deliverables = rows.status === "fulfilled" ? rows.value.filter((item) => item.creator_id === creatorId) : [];
+    // A denied read is expected for unrelated campaigns and where the roster is business-only.
+    const failed = (rows.status === "rejected" && (assigned || !accessDenied(rowsError)))
+      || (roster.status === "rejected" && !accessDenied(rosterError));
+    if (!assigned && deliverables.length === 0) return { access: null, incomplete: failed };
+
+    const details = summary ?? await readCampaign(id, token, signal).then((campaign) => campaign.name.trim() ? campaign : null).catch((reason: unknown) => {
+      readFailure({ status: "rejected", reason });
+      return null;
+    });
+    const access: CampaignAccess = {
+      campaign: details ?? { campaign_id: id, name: `Campaign #${id}`, description: null, status: null },
+      deliverables,
+      error: rows.status === "rejected" ? collaborationErrorMessage(rowsError) : null,
+      canCreate: assigned && rows.status === "fulfilled",
+    };
+    return { access, incomplete: failed };
+  }));
+  return {
+    creatorId,
+    access: results.flatMap(({ access }) => access ? [access] : []),
+    incomplete: campaigns.status === "rejected" || items.status === "rejected" || items.value === null ||
+      results.some((result) => result.incomplete),
+  };
 }
 
 export async function createDeliverable(

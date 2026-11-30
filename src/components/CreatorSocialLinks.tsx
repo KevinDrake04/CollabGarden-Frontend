@@ -21,6 +21,7 @@ type Props = {
   onChange: (links: CreatorSocialLink[]) => void;
   disabled?: boolean;
   note?: string;
+  error?: string;
 };
 
 function PlatformMark({ platform }: { platform: Platform }) {
@@ -61,7 +62,7 @@ const primary = socialPlatforms.filter(({ group }) => group === "primary");
 const additional = socialPlatforms.filter(({ group }) => group === "additional");
 
 export function CreatorSocialLinks({
-  links, onChange, disabled = false,
+  links, onChange, disabled = false, error = "",
   note = "At least one of Instagram, TikTok, YouTube, or Facebook is required.",
 }: Props) {
   const [drafts, setDrafts] = useState<SocialDrafts | null>(null);
@@ -150,10 +151,12 @@ export function CreatorSocialLinks({
       <h2 className="m-0 text-sm font-medium text-[var(--cg-text)]">Social media profiles</h2>
       <div className="flex flex-col gap-1.5">
         <div className="grid grid-cols-2 gap-2" role="group" aria-label="Social media profiles"
-          aria-describedby={note ? noteId : undefined} aria-disabled={disabled}>
+          aria-describedby={error || note ? noteId : undefined} aria-disabled={disabled}>
           {primary.map(choice)}
         </div>
-        {note && <p id={noteId} className="m-0 text-xs text-[var(--cg-muted)]">{note}</p>}
+        {error ? (
+          <div id={noteId} role="alert" className="m-0 text-xs text-[var(--cg-error)]">{error}</div>
+        ) : note && <p id={noteId} className="m-0 text-xs text-[var(--cg-muted)]">{note}</p>}
       </div>
       {extras.length > 0 && (
         <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Additional profiles">

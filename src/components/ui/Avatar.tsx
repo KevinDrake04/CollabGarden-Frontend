@@ -4,9 +4,10 @@ interface AppAvatarProps {
   name: string;
   imageUrl?: string;
   size?: "sm" | "md" | "lg";
+  decorative?: boolean;
 }
 
-export function AppAvatar({ name, imageUrl, size = "md" }: AppAvatarProps) {
+export function AppAvatar({ name, imageUrl, size = "md", decorative = false }: AppAvatarProps) {
   const initials =
     name
       .trim()
@@ -17,8 +18,8 @@ export function AppAvatar({ name, imageUrl, size = "md" }: AppAvatarProps) {
       .join("") || "?";
 
   return (
-    <Avatar size={size} variant="soft" color="accent">
-      {imageUrl && <Avatar.Image src={imageUrl} alt={name} />}
+    <Avatar size={size} variant="soft" color="accent" aria-hidden={decorative || undefined}>
+      {imageUrl && <Avatar.Image src={imageUrl} alt={decorative ? "" : name} />}
       <Avatar.Fallback>{initials}</Avatar.Fallback>
     </Avatar>
   );

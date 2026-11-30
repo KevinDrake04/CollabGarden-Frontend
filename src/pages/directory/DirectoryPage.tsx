@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useNavigationType } from "react-router";
-import { ArrowUpRight, MapPin } from "lucide-react";
+import { ArrowUpRight, Copy, MapPin, RotateCw } from "lucide-react";
 import {
   AppAvatar,
   AppButton,
@@ -184,7 +184,7 @@ export default function DirectoryPage() {
       let entries: DirectoryEntry[] | null;
       let loadFailed = false;
       try {
-        entries = await loadDirectory(type, counties);
+        entries = await loadDirectory(type, counties, forceRefresh);
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") return;
         // A failed county lookup can invalidate the saved list before retry.
@@ -252,7 +252,7 @@ export default function DirectoryPage() {
       ? "Try a different search or county."
       : "There are no listings to show right now.";
   const clearFiltersButton = hasFilters && (
-    <AppButton variant="secondary" onPress={clearFilters}>
+    <AppButton variant="neutral" onPress={clearFilters}>
       Clear filters
     </AppButton>
   );
@@ -331,6 +331,7 @@ export default function DirectoryPage() {
         <div className="flex flex-wrap gap-2">
           {clearFiltersButton}
           <AppButton variant="secondary" onPress={copyFilterLink}>
+            <Copy aria-hidden="true" className="size-4!" />
             Copy filter link
           </AppButton>
         </div>
@@ -355,6 +356,7 @@ export default function DirectoryPage() {
         <div role="alert" className="space-y-3">
           <AppNotice tone="error" message="Couldn't load the directory. Please try again." />
           <AppButton variant="secondary" onPress={() => setRetry((value) => value + 1)}>
+            <RotateCw aria-hidden="true" className="size-4!" />
             Try again
           </AppButton>
         </div>

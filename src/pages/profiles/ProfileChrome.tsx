@@ -1,7 +1,8 @@
-import { type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { ArrowLeft } from "lucide-react";
 import { AppButton, AppNotice, EmptyState, LoadingSkeleton } from "../../components";
+import { loadCounties, readCounties } from "../../api/directory";
 
 export type ProfileLoadStatus = "loading" | "ready" | "error" | "missing";
 
@@ -14,6 +15,19 @@ export function parseProfileId(value: string | undefined) {
 
 export function isAbortError(error: unknown) {
   return error instanceof Error && error.name === "AbortError";
+}
+
+export function useProfileCounties(profileId: number | null, retry: number) {
+  const [counties, setCounties] = useState(() => readCounties()?.value ?? []);
+  useEffect(() => {
+    if (profileId == null) return;
+    let active = true;
+    void loadCounties().then((options) => {
+      if (active) setCounties(options);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [profileId, retry]);
+  return counties;
 }
 
 export function ProfilePage({ children }: { children: ReactNode }) {

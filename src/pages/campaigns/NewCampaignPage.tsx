@@ -11,11 +11,10 @@ import {
   watchSession,
   type Session,
 } from "../auth/session";
-import { readRememberedBusiness, rememberBusiness } from "../dashboard/shared/selectedBusiness";
+import { readRememberedBusiness, rememberBusiness, useBusinessNames } from "../dashboard/shared/selectedBusiness";
 import { getCounties, type County } from "../../api/directory";
 import {
   CampaignApiError,
-  getBusinesses,
   submitCampaign,
   type Campaign,
   type CampaignInput,
@@ -90,13 +89,12 @@ export default function NewCampaignPage() {
   );
   const [accountError, setAccountError] = useState("");
   const [accountAttempt, setAccountAttempt] = useState(0);
-  const [businessNames, setBusinessNames] = useState<Map<number, string>>(() => new Map());
   const [selectedBusinessId, setSelectedBusinessId] = useState<number | null>(null);
   const [businessError, setBusinessError] = useState("");
   const request = useRef<AbortController | null>(null);
 
   const businessIds = session?.role === "business" ? verifiedBusinessIds(session) : [];
-  const businessKey = businessIds.join(",");
+  const businessNames = useBusinessNames(businessIds);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -157,26 +155,6 @@ export default function NewCampaignPage() {
       return ids[0] ?? null;
     });
   }, [session]);
-
-  useEffect(() => {
-    if (!session || session.role !== "business" || !businessKey) return;
-    const ids = businessKey.split(",").map(Number);
-    const controller = new AbortController();
-    getBusinesses(controller.signal)
-      .then((businesses) => {
-        const names = new Map<number, string>();
-        for (const business of businesses) {
-          if (ids.includes(business.business_id) && business.name.trim()) {
-            names.set(business.business_id, business.name.trim());
-          }
-        }
-        setBusinessNames(names);
-      })
-      .catch((error: Error) => {
-        if (error.name !== "AbortError") setBusinessNames(new Map());
-      });
-    return () => controller.abort();
-  }, [session, businessKey]);
 
   useEffect(() => () => request.current?.abort(), []);
 

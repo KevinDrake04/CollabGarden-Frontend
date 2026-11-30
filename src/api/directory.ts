@@ -97,7 +97,7 @@ export function profilePath(entry: Pick<DirectoryEntry, "id">) {
   return "/discover";
 }
 
-async function get<T>(path: string, signal: AbortSignal): Promise<T> {
+async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const baseUrl = import.meta.env.VITE_API_URL?.replace(/\/$/, "");
   if (!baseUrl) throw new Error("Missing VITE_API_URL in .env.local");
 
@@ -110,22 +110,15 @@ export async function getCounties(signal: AbortSignal): Promise<County[]> {
   return get<County[]>("/api/v1/counties?state=NJ", signal);
 }
 
-export function getBusiness(businessId: number, signal: AbortSignal) {
-  return get<Business>(`/api/v1/businesses/${businessId}`, signal);
-}
-
-export function getCreator(creatorId: number, signal: AbortSignal) {
-  return get<Creator>(`/api/v1/creators/${creatorId}`, signal);
-}
-
 async function getDirectory(
   type: DirectoryType,
   selected: County[],
   counties: County[],
   signal: AbortSignal,
+  force: boolean,
 ): Promise<Saved<DirectoryEntry[]>> {
   if (type === "creator") {
-    const { value: creators, savedAt } = await loadCreators(signal);
+    const { value: creators, savedAt } = await loadCreators(signal, force);
     const selectedIds = new Set(selected.map((county) => county.county_id));
 
     const entries = creators
@@ -145,16 +138,10 @@ async function getDirectory(
 
   // Ask for each selected county with county_id, then keep one card per business.
   // county_ids on the business lists every county it operates in.
-  const targets = selected.length === 0 ? [null] : selected;
-
-  const groups = await Promise.all(
-    targets.map(async (county) => {
-      const path = county
-        ? `/api/v1/businesses?county_id=${county.county_id}`
-        : "/api/v1/businesses";
-      return get<Business[]>(path, signal);
-    }),
-  );
+  const unfiltered = selected.length === 0 ? await loadBusinessList(force) : null;
+  const groups = unfiltered ? [unfiltered.value] : await Promise.all(selected.map((county) =>
+    get<Business[]>(`/api/v1/businesses?county_id=${county.county_id}`, signal),
+  ));
 
   const unique = new Map<string, DirectoryEntry>();
   for (const businesses of groups) {
@@ -171,7 +158,7 @@ async function getDirectory(
       }
     }
   }
-  return { value: [...unique.values()], savedAt: Date.now() };
+  return { value: [...unique.values()], savedAt: unfiltered?.savedAt ?? Date.now() };
 }
 
 // In-memory only. These maps outlive page components, so going back to a
@@ -215,11 +202,31 @@ export function loadCounties(force = false) {
   return request;
 }
 
+let savedBusinesses: Saved<Business[]> | null = null;
+let businessListRequest: Promise<Saved<Business[]>> | null = null;
+
+function loadBusinessList(force = false) {
+  if (!force && savedBusinesses && isFresh(savedBusinesses.savedAt)) return Promise.resolve(savedBusinesses);
+  if (businessListRequest) return businessListRequest;
+
+  businessListRequest = get<Business[]>("/api/v1/businesses", new AbortController().signal)
+    .then((businesses) => {
+      savedBusinesses = { value: businesses, savedAt: Date.now() };
+      return savedBusinesses;
+    })
+    .finally(() => { businessListRequest = null; });
+  return businessListRequest;
+}
+
+export async function loadBusinesses() {
+  return (await loadBusinessList()).value;
+}
+
 let savedCreators: Saved<Creator[]> | null = null;
 let creatorListRequest: Promise<Saved<Creator[]>> | null = null;
 
-function loadCreators(signal: AbortSignal) {
-  if (savedCreators && isFresh(savedCreators.savedAt)) {
+function loadCreators(signal: AbortSignal, force: boolean) {
+  if (!force && savedCreators && isFresh(savedCreators.savedAt)) {
     return Promise.resolve(savedCreators);
   }
   if (creatorListRequest) return creatorListRequest;
@@ -269,7 +276,7 @@ export function readDirectory(
   };
 }
 
-export function loadDirectory(type: DirectoryType, selectedCounties: string[]) {
+export function loadDirectory(type: DirectoryType, selectedCounties: string[], force = false) {
   const key = directoryCacheKey(type, selectedCounties);
   const pending = directoryRequests.get(key);
   if (pending) return pending;
@@ -289,7 +296,7 @@ export function loadDirectory(type: DirectoryType, selectedCounties: string[]) {
         directoryCache.delete(key);
         throw new Error("The county list is missing a selected county.");
       }
-      return getDirectory(type, selected, counties, controller.signal);
+      return getDirectory(type, selected, counties, controller.signal, force);
     })
     .then((saved) => {
       directoryCache.set(key, saved);
@@ -305,13 +312,11 @@ export function loadDirectory(type: DirectoryType, selectedCounties: string[]) {
 
 type SavedBusiness = {
   business: Business;
-  counties: County[];
   savedAt: number;
 };
 
 type SavedCreator = {
   creator: Creator;
-  counties: County[];
   savedAt: number;
 };
 
@@ -327,17 +332,16 @@ export function readCreator(id: number) {
   return creatorCache.get(id) ?? null;
 }
 
-export function loadBusiness(id: number) {
+export function loadBusiness(id: number, force = false) {
   const key = `business:${id}`;
   const pending = profileRequests.get(key) as Promise<SavedBusiness> | undefined;
   if (pending) return pending;
+  const cached = readBusiness(id);
+  if (!force && cached && isFresh(cached.savedAt)) return Promise.resolve(cached);
 
-  const controller = new AbortController();
-  const request = Promise.all([
-    getBusiness(id, controller.signal),
-    loadCounties(),
-  ]).then(([business, counties]) => {
-    const saved = { business, counties, savedAt: Date.now() };
+  const request = get<Business>(`/api/v1/businesses/${id}`).then((business) => {
+    if (business?.business_id !== id) throw new ApiError(404);
+    const saved = { business, savedAt: Date.now() };
     businessCache.set(id, saved);
     return saved;
   }).finally(() => {
@@ -348,17 +352,16 @@ export function loadBusiness(id: number) {
   return request;
 }
 
-export function loadCreator(id: number) {
+export function loadCreator(id: number, force = false) {
   const key = `creator:${id}`;
   const pending = profileRequests.get(key) as Promise<SavedCreator> | undefined;
   if (pending) return pending;
+  const cached = readCreator(id);
+  if (!force && cached && isFresh(cached.savedAt)) return Promise.resolve(cached);
 
-  const controller = new AbortController();
-  const request = Promise.all([
-    getCreator(id, controller.signal),
-    loadCounties(),
-  ]).then(([creator, counties]) => {
-    const saved = { creator, counties, savedAt: Date.now() };
+  const request = get<Creator>(`/api/v1/creators/${id}`).then((creator) => {
+    if (creator?.creator_id !== id) throw new ApiError(404);
+    const saved = { creator, savedAt: Date.now() };
     creatorCache.set(id, saved);
     return saved;
   }).finally(() => {

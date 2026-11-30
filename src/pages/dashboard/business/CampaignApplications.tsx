@@ -156,7 +156,7 @@ function CampaignApplicationPanel({ campaignId, session }: { campaignId: number;
                         <AppButton isDisabled={saving !== null} onPress={() => void decide(application, "accept")}>
                           {saving?.id === application.application_id && saving.decision === "accept" ? "Accepting..." : "Accept"}
                         </AppButton>
-                        <AppButton variant="secondary" isDisabled={saving !== null} onPress={() => void decide(application, "reject")}>
+                        <AppButton variant="destructive" isDisabled={saving !== null} onPress={() => void decide(application, "reject")}>
                           {saving?.id === application.application_id && saving.decision === "reject" ? "Rejecting..." : "Reject"}
                         </AppButton>
                       </div>

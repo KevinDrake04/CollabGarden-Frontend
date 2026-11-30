@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router";
-import { verifiedBusinessIds } from "../../api/auth";
 import { PublicNavbar, type NavItem } from "../../components";
 import {
-  readRememberedBusiness,
-  resolvedBusinessId,
+  accountBusinessIds,
+  selectedBusinessId,
   businessSearch,
 } from "../dashboard/shared/selectedBusiness";
-import { refreshSession, useLiveSession, type Session } from "./session";
+import { refreshSession, useLiveSession, useVerifiedAccount, type Session } from "./session";
+import { useOwnProfile, useWorkspaceProfile } from "./workspaceProfile";
 import { RoleSelectModal } from "./RoleSelectModal";
 
 type PageLocation = { pathname: string; search: string };
@@ -34,19 +34,9 @@ const signedOutLinks: NavItem[] = [
   { label: "Campaigns", to: "/campaigns", end: true },
 ];
 
-function businessQuery(session: Session, search: string) {
-  const ids = verifiedBusinessIds(session);
-  const remembered = readRememberedBusiness(session.userId, ids);
-  const selected = resolvedBusinessId(new URLSearchParams(search).get("business"), ids, [
-    remembered,
-    session.businessId,
-  ]);
-  return businessSearch(selected);
-}
-
-function workspaceLinks(session: Session, search: string): NavItem[] {
+function workspaceLinks(session: Session, businessId: number | null): NavItem[] {
   if (session.role === "business") {
-    const query = businessQuery(session, search);
+    const query = businessSearch(businessId);
     return [
       { label: "Overview", to: `/dashboard/business${query}`, end: true },
       {
@@ -89,7 +79,18 @@ function workspaceLinks(session: Session, search: string): NavItem[] {
 
 export function SiteHeader() {
   const session = useLiveSession();
+  const account = useVerifiedAccount(session);
   const { pathname, search } = useLocation();
+  const ownBusiness = useOwnProfile(account?.role === "business" ? session : null, "business");
+  const ids = session?.role === "business" ? accountBusinessIds(session, ownBusiness?.business_id) : [];
+  const businessId = session?.role === "business"
+    ? selectedBusinessId(session.userId, new URLSearchParams(search).get("business"), ids, ownBusiness?.business_id ?? session.businessId)
+    : null;
+  const profile = useWorkspaceProfile(session, account, businessId, ownBusiness);
+  const verifiedName = account?.role !== "business" || account.businessId === businessId || ids.length < 2
+    ? account?.displayName : undefined;
+  const accountPath = session?.role === "business" ? `/dashboard/business/account${businessSearch(businessId)}`
+    : session?.role === "creator" ? "/dashboard/creator/account" : undefined;
   const [roleModalOpen, setRoleModalOpen] = useState(false);
   const pageVerifiesAccount = pathname.startsWith("/dashboard/")
     || pathname === "/campaigns/new" || /^\/campaigns\/\d+\/edit$/.test(pathname);
@@ -107,9 +108,12 @@ export function SiteHeader() {
     <>
       <header className="site-header">
         <PublicNavbar
-          links={session ? workspaceLinks(session, search) : signedOutLinks}
+          links={session ? workspaceLinks(session, businessId) : signedOutLinks}
           navLabel={session ? "Workspace" : "Public"}
-          identity={session?.email}
+          identity={account?.email || session?.email}
+          identityName={profile?.name.trim() || verifiedName || undefined}
+          identityImage={profile?.imageUrl || undefined}
+          identityTo={accountPath}
           account={session ? { label: "Log out", to: "/logout" } : { label: "Log in", to: "/login" }}
           action={
             session

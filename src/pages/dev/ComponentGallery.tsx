@@ -619,10 +619,12 @@ export default function ComponentGallery() {
                 title="Sample Weekend Brunch Feature"
                 description="A sample collaboration opportunity for a local food creator to feature a weekend brunch."
                 location="Essex County, NJ"
-                category="Food"
-                actionLabel="View opportunity"
-                onAction={() => setNotice("Sample opportunity selected")}
-              />
+                offer="gifted"
+              >
+                <AppButton variant="secondary" className="justify-self-start @md:justify-self-end" onPress={() => setNotice("Sample opportunity selected")}>
+                  View opportunity
+                </AppButton>
+              </OpportunityCard>
             </div>
           </div>
 

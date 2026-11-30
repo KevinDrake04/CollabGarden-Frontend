@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { AppButton, AppNotice, DashboardEmptyState, LoadingSkeleton } from "../../../components";
 import { verifiedBusinessIds } from "../../../api/auth";
 import { loadCounties, type County } from "../../../api/directory";
-import { CampaignStack } from "./BusinessDashboard";
+import { CampaignGrid } from "./BusinessDashboard";
 import { useBusinessCampaigns } from "./useBusinessCampaigns";
 import { BusinessSwitcher, useBusinessNames, useSelectedBusiness } from "../shared/selectedBusiness";
 import {
@@ -71,7 +71,7 @@ export default function BusinessCampaignsPage() {
       )}
 
       {ready && ids.length > 0 && campaignLoad.status === "loading" && (
-        <div className="grid gap-4" aria-busy="true" aria-label="Loading campaigns">
+        <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading campaigns">
           <LoadingSkeleton lines={3} />
           <LoadingSkeleton lines={3} />
         </div>
@@ -88,7 +88,7 @@ export default function BusinessCampaignsPage() {
         <DashboardEmptyState message="No campaigns were returned for this business." />
       )}
       {ready && campaignLoad.status === "ready" && campaigns.length > 0 && (
-        <CampaignStack campaigns={campaigns} counties={counties} session={session} />
+        <CampaignGrid campaigns={campaigns} counties={counties} session={session} />
       )}
     </div>
   );
