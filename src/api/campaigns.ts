@@ -47,7 +47,7 @@ export type CampaignInput = {
   starts_on: string;
   ends_on: string;
   county_ids: number[];
-  deliverable_requirements: DeliverableRequirement[];
+  deliverable_requirements?: DeliverableRequirement[];
 };
 
 export type ApplicationStatus = "pending" | "accepted" | "rejected" | "withdrawn";
@@ -263,29 +263,51 @@ export function listCampaigns(options: {
 // Only anonymous discovery results are shared across routes and accounts.
 let openCampaignsCache: { campaigns: Campaign[]; savedAt: number } | null = null;
 let openCampaignsRequest: Promise<Campaign[]> | null = null;
+let openCampaignsGeneration = 0;
+const openCampaignsListeners = new Set<() => void>();
 const OPEN_CAMPAIGNS_CACHE_MS = 60_000;
 
-function invalidateOpenCampaigns() {
-  openCampaignsCache = null;
-  openCampaignsRequest = null;
+export function getOpenCampaignsGeneration() {
+  return openCampaignsGeneration;
 }
 
-export function listOpenCampaigns(force = false) {
-  if (!force && openCampaignsCache && Date.now() - openCampaignsCache.savedAt < OPEN_CAMPAIGNS_CACHE_MS) {
+export function watchOpenCampaigns(listener: () => void) {
+  openCampaignsListeners.add(listener);
+  return () => { openCampaignsListeners.delete(listener); };
+}
+
+function invalidateOpenCampaigns() {
+  openCampaignsGeneration += 1;
+  openCampaignsCache = null;
+  openCampaignsRequest = null;
+  for (const listener of openCampaignsListeners) listener();
+}
+
+export function listOpenCampaigns(force = false, signal?: AbortSignal): Promise<Campaign[]> {
+  if (!signal && !force && openCampaignsCache && Date.now() - openCampaignsCache.savedAt < OPEN_CAMPAIGNS_CACHE_MS) {
     return Promise.resolve(openCampaignsCache.campaigns);
   }
-  if (openCampaignsRequest) return openCampaignsRequest;
+  if (!signal && !force && openCampaignsRequest) return openCampaignsRequest;
 
-  const pending = listCampaigns({ status: "open", cache: "no-store" })
+  // A write can invalidate this request before it returns. Wait for the new list in that case.
+  const generation = openCampaignsGeneration;
+  const pending = listCampaigns({ status: "open", cache: "no-store", signal })
     .then((campaigns) => {
+      signal?.throwIfAborted();
+      if (generation !== openCampaignsGeneration) return listOpenCampaigns(false, signal);
       const open = campaigns.filter((campaign) => campaign.status === "open");
-      if (openCampaignsRequest === pending) openCampaignsCache = { campaigns: open, savedAt: Date.now() };
+      if (signal || openCampaignsRequest === pending) {
+        openCampaignsCache = { campaigns: open, savedAt: Date.now() };
+      }
       return open;
+    }, (error: unknown) => {
+      if (generation !== openCampaignsGeneration && !signal?.aborted) return listOpenCampaigns(false, signal);
+      throw error;
     })
     .finally(() => {
       if (openCampaignsRequest === pending) openCampaignsRequest = null;
     });
-  openCampaignsRequest = pending;
+  if (!signal) openCampaignsRequest = pending;
   return pending;
 }
 
@@ -361,7 +383,7 @@ export function listCampaignCreators(campaignId: number, token: string, signal?:
 }
 
 export async function readCampaign(campaignId: number, token: string, signal?: AbortSignal) {
-  const body = await request<unknown>(`/api/v1/campaigns/${campaignId}`, { token, signal });
+  const body = await request<unknown>(`/api/v1/campaigns/${campaignId}`, { token, signal, cache: "no-store" });
   const campaign = parseCampaign(body, { allowIncomplete: true });
   if (!campaign || campaign.campaign_id !== campaignId) {
     throw new CampaignApiError(200, "Campaign was not in the expected format.");
@@ -377,10 +399,21 @@ export async function getCampaign(campaignId: number, token: string, signal?: Ab
     return await readCampaign(campaignId, token, signal);
   } catch (error) {
     if (!(error instanceof CampaignApiError) || error.status !== 404) throw error;
-    const listed = await listCampaigns({ token, signal });
+    const listed = await listCampaigns({ token, signal, cache: "no-store" });
     const match = listed.find((campaign) => campaign.campaign_id === campaignId);
     if (!match) throw error;
     return match;
+  }
+}
+
+export async function verifyDraftForSave(campaignId: number, businessId: number, token: string, signal?: AbortSignal) {
+  // Another editor may have published the draft since this form was loaded.
+  const current = await getCampaign(campaignId, token, signal);
+  if (current.business_id !== businessId) {
+    throw new CampaignApiError(403, "This account cannot edit a campaign for that business.");
+  }
+  if (current.status !== "draft") {
+    throw new CampaignApiError(409, "This campaign changed. Refresh it from My Campaigns before editing again.");
   }
 }
 
@@ -412,7 +445,6 @@ function updateCampaign(
   }).finally(invalidateOpenCampaigns);
 }
 
-// Fields and status for a campaign that already exists. This never calls POST.
 export async function saveExistingCampaign(options: {
   campaignId: number;
   input: CampaignInput;
@@ -425,6 +457,7 @@ export async function saveExistingCampaign(options: {
   if (!Number.isInteger(campaignId) || campaignId < 1) {
     throw new CampaignApiError(404, "This draft could not be found.");
   }
+  // Leave status out of field edits so they keep even a recently changed status.
   const fields: Partial<CampaignInput> = {
     name: input.name,
     description: input.description,
@@ -435,20 +468,142 @@ export async function saveExistingCampaign(options: {
   };
   if (includeRequirements) fields.deliverable_requirements = input.deliverable_requirements;
 
-  if (includeRequirements && target === "open") {
-    const saved = await updateCampaign(campaignId, fields, token, signal);
-    if (saved.status === "open") return saved;
-    try {
-      return await updateCampaign(campaignId, { status: "open" }, token, signal);
-    } catch (error) {
-      if (error instanceof CampaignApiError) {
-        throw new CampaignApiError(error.status, error.message, saved);
-      }
-      throw error;
+  const saved = await updateCampaign(campaignId, fields, token, signal);
+  if (!includeRequirements || target !== "open" || saved.campaign_id !== campaignId || saved.status !== "draft") {
+    return saved;
+  }
+  try {
+    return await updateCampaign(campaignId, { status: "open" }, token, signal);
+  } catch (error) {
+    if (error instanceof CampaignApiError) {
+      throw new CampaignApiError(error.status, error.message, saved);
     }
+    throw error;
+  }
+}
+
+export type SavedCampaign = {
+  campaignId: number;
+  businessId: number;
+  status: CampaignStatus;
+};
+
+export function campaignKeepingLockedRequirements(current: Campaign, saved: Campaign): Campaign {
+  return {
+    ...current,
+    ...saved,
+    deliverable_requirements: current.deliverable_requirements ?? saved.deliverable_requirements,
+  };
+}
+
+export function closeTargetStillVisible(
+  campaign: Campaign,
+  selectedBusinessId: number | null,
+  visibleCampaigns: readonly Campaign[],
+) {
+  return campaign.status === "open"
+    && selectedBusinessId != null
+    && campaign.business_id === selectedBusinessId
+    && visibleCampaigns.some((item) => (
+      item.campaign_id === campaign.campaign_id && item.business_id === selectedBusinessId
+    ));
+}
+
+// Confirmed closure changes status only. A partial close body must not wipe
+// requirements, description, dates, or counties already on the record.
+export function withConfirmedClosure(existing: Campaign, confirmed: Campaign): Campaign | null {
+  if (confirmed.status !== "closed") return null;
+  if (existing.campaign_id !== confirmed.campaign_id || existing.business_id !== confirmed.business_id) return null;
+  return { ...existing, status: "closed" };
+}
+
+// Publication can succeed before the campaign appears in discovery.
+export type PublicVisibility = "visible" | "absent" | "unknown";
+
+export async function publishedCampaignVisibility(
+  campaignId: number,
+  signal?: AbortSignal,
+): Promise<PublicVisibility> {
+  try {
+    const campaigns = await listOpenCampaigns(true, signal);
+    return campaigns.some((campaign) => campaign.campaign_id === campaignId)
+      ? "visible"
+      : "absent";
+  } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+    return "unknown";
+  }
+}
+
+const unconfirmedClose = "The campaign was not confirmed as closed.";
+
+// A failed or incomplete response can hide a close the server already saved.
+function uncertainCloseResponse(error: unknown) {
+  if (error instanceof Error && error.name === "AbortError") return false;
+  if (!(error instanceof CampaignApiError)) return true;
+  return error.status === 0 || error.status === 408 || error.status === 409 || error.status >= 500
+    || (error.status >= 200 && error.status < 300);
+}
+
+export function canApplyClosedCampaign(
+  recovered: Campaign,
+  source: { campaign_id: number; business_id: number },
+  businessIds: readonly number[],
+  sessionStillCurrent: boolean,
+) {
+  return sessionStillCurrent
+    && recovered.campaign_id === source.campaign_id
+    && recovered.business_id === source.business_id
+    && recovered.status === "closed"
+    && businessIds.includes(recovered.business_id);
+}
+
+export async function closeCampaign(campaignId: number, token: string, signal?: AbortSignal) {
+  if (!Number.isInteger(campaignId) || campaignId < 1) {
+    throw new CampaignApiError(404, "This campaign could not be found.");
   }
 
-  return updateCampaign(campaignId, { ...fields, status: target }, token, signal);
+  let closed: Campaign | undefined;
+  let failure: unknown;
+  try {
+    const body = await request<unknown>(`/api/v1/campaigns/${campaignId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "closed" }),
+      token,
+      signal,
+    });
+    const campaign = parseCampaign(body);
+    if (campaign?.campaign_id === campaignId && campaign.status === "closed") closed = campaign;
+    else {
+      failure = new CampaignApiError(
+        200,
+        unconfirmedClose,
+        campaign?.campaign_id === campaignId ? campaign : undefined,
+      );
+    }
+  } catch (error) {
+    failure = error;
+  } finally {
+    invalidateOpenCampaigns();
+  }
+
+  if (closed) return closed;
+  if (!failure || !uncertainCloseResponse(failure)) throw failure;
+
+  // Check the saved status with one authenticated GET before reporting an uncertain close.
+  let current: Campaign;
+  try {
+    current = await readCampaign(campaignId, token, signal);
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") throw error;
+    throw failure;
+  }
+  if (current.status !== "closed") {
+    throw new CampaignApiError(200, unconfirmedClose, current);
+  }
+  // Discovery may have refreshed while the close was being confirmed.
+  invalidateOpenCampaigns();
+  return current;
 }
 
 // Create sends no status. A follow-up update sets draft or open when the
@@ -471,7 +626,7 @@ export async function submitCampaign(options: {
 
   if (campaignId == null) {
     const created = await createCampaign(input, businessId, token, signal);
-    if (created.status === target) return created;
+    if (created.status === target || created.status === "closed") return created;
     try {
       return await updateCampaign(created.campaign_id, { status: target }, token, signal);
     } catch (error) {

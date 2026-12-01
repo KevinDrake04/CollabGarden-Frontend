@@ -1,40 +1,73 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Session } from "../../api/auth";
-import { listOpenCampaigns, type Campaign } from "../../api/campaigns";
+import { getOpenCampaignsGeneration, listOpenCampaigns, watchOpenCampaigns, type Campaign } from "../../api/campaigns";
 import { loadBusinesses, loadCounties, profilePath, type Business, type County } from "../../api/directory";
 import { OpportunityCard, type OpportunityCardProps } from "../../components";
 import { profileImageUrl } from "../../api/profileRequest";
 import { countyLabel, dateLabel, requirementsLabel } from "../dashboard/shared/campaignLabels";
 import { CreatorApplicationAction, type useCreatorApplications } from "./CreatorApplications";
 
+type CampaignLoadError = { status: "error"; message: string };
+type CampaignResult = CampaignLoadError | { status: "ready"; campaigns: Campaign[] };
+
 type OpportunityLoad =
   | { status: "loading" }
-  | { status: "error"; message: string }
+  | CampaignLoadError
   | { status: "ready"; campaigns: Campaign[]; businesses: Business[]; counties: County[] };
 
 export function useOpportunities(active: boolean, { includeDirectory = true } = {}) {
-  const [load, setLoad] = useState<OpportunityLoad>({ status: "loading" });
+  const generation = useSyncExternalStore(watchOpenCampaigns, getOpenCampaignsGeneration);
+  const [result, setResult] = useState<{ generation: number; load: CampaignResult } | null>(null);
+  const [businesses, setBusinesses] = useState<Business[]>([]);
+  const [counties, setCounties] = useState<County[]>([]);
   const [attempt, setAttempt] = useState(0);
+  const displayedLoad = useRef<CampaignResult | null>(null);
+  const currentLoad = result?.generation === generation ? result.load : null;
+
+  // Keep already displayed cards mounted during refresh so their dialogs retain state.
+  // A result that was queued before invalidation cannot become the displayed list.
+  useLayoutEffect(() => {
+    if (!active) displayedLoad.current = null;
+    else if (currentLoad && generation === getOpenCampaignsGeneration()) {
+      displayedLoad.current = currentLoad.status === "ready" ? currentLoad : null;
+    }
+  }, [active, currentLoad, generation]);
 
   useEffect(() => {
     if (!active) return;
     let current = true;
-    setLoad({ status: "loading" });
-    Promise.all([
-      listOpenCampaigns(attempt > 0),
-      includeDirectory ? loadBusinesses().catch(() => []) : [],
-      includeDirectory ? loadCounties().catch(() => []) : [],
-    ]).then(([campaigns, businesses, counties]) => {
-      if (current) setLoad({ status: "ready", campaigns, businesses, counties });
-    }).catch((error: unknown) => {
-      if (current) {
-        setLoad({ status: "error", message: error instanceof Error ? error.message : "Couldn't load open campaigns." });
-      }
-    });
+    function apply(load: CampaignResult) {
+      if (current && generation === getOpenCampaignsGeneration()) setResult({ generation, load });
+    }
+    listOpenCampaigns()
+      .then((campaigns) => apply({ status: "ready", campaigns }))
+      .catch((error: unknown) => apply({
+        status: "error", message: error instanceof Error ? error.message : "Couldn't load open campaigns.",
+      }));
     return () => { current = false; };
-  }, [active, attempt, includeDirectory]);
+  }, [active, attempt, generation]);
 
-  return { load, retry: () => setAttempt((value) => value + 1) };
+  // Business names and counties can arrive later without holding up current campaigns.
+  useEffect(() => {
+    if (!active || !includeDirectory) return;
+    let current = true;
+    loadBusinesses().catch(() => []).then((items) => { if (current) setBusinesses(items); });
+    loadCounties().catch(() => []).then((items) => { if (current) setCounties(items); });
+    return () => { current = false; };
+  }, [active, includeDirectory, attempt]);
+
+  const campaignLoad = active ? currentLoad ?? displayedLoad.current : null;
+  const load: OpportunityLoad = campaignLoad?.status === "ready"
+    ? { ...campaignLoad, businesses: includeDirectory ? businesses : [], counties: includeDirectory ? counties : [] }
+    : campaignLoad ?? { status: "loading" };
+
+  return {
+    load,
+    retry: () => {
+      setResult(null);
+      setAttempt((value) => value + 1);
+    },
+  };
 }
 
 export function OpportunityList({ campaigns, businesses, counties, session, applications, profileLink, publicList = false }: {

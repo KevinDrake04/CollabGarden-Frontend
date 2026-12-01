@@ -1,6 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
-import { AppButton, AppInput, AppSelect, AppTextarea } from "../../components";
+import type { Campaign, CampaignInput, DeliverableRequirement, OfferType } from "../../api/campaigns";
+import { AppButton, AppInput, AppNotice, AppSelect, AppTextarea } from "../../components";
+import type { PublishedRequirementsCheck } from "./publicationResult";
 
 const deliverableTypeOptions = [
   { value: "post", label: "Post" },
@@ -64,9 +66,9 @@ function parseQuantity(value: string) {
   return quantity;
 }
 
-export function toDeliverableRequirements(requirements: DeliverableRequirementDraft[]) {
+function toDeliverableRequirements(requirements: DeliverableRequirementDraft[]) {
   if (requirements.length === 0) return null;
-  const parsed: { deliverable_type: DeliverableType; quantity: number }[] = [];
+  const parsed: DeliverableRequirement[] = [];
   for (const requirement of requirements) {
     if (!isDeliverableType(requirement.deliverableType)) return null;
     const quantity = parseQuantity(requirement.quantity);
@@ -109,13 +111,15 @@ type CampaignCounty = {
   name: string;
 };
 
-const offerOptions = [
+const offerOptions: { value: OfferType; label: string }[] = [
   { value: "gifted", label: "Gifted" },
   { value: "dining", label: "Dining" },
   { value: "paid", label: "Paid" },
 ];
 
-const offerValues = new Set(offerOptions.map((option) => option.value));
+function isOfferType(value: string): value is OfferType {
+  return offerOptions.some((option) => option.value === value);
+}
 
 export function emptyCampaignForm(): CampaignFormValues {
   return {
@@ -135,15 +139,7 @@ function dateInputValue(value: string | null | undefined) {
   return match?.[1] ?? "";
 }
 
-export function campaignToFormValues(campaign: {
-  name: string;
-  description?: string | null;
-  offer_type?: string | null;
-  starts_on?: string | null;
-  ends_on?: string | null;
-  county_ids?: number[] | null;
-  deliverable_requirements?: { deliverable_type: string; quantity: number }[] | null;
-}): CampaignFormValues {
+export function campaignToFormValues(campaign: Campaign): CampaignFormValues {
   const saved = campaign.deliverable_requirements ?? [];
   const requirements = saved.length > 0
     ? saved.map((requirement) => ({
@@ -166,19 +162,33 @@ export function campaignToFormValues(campaign: {
   };
 }
 
-export function validateCampaignForm(values: CampaignFormValues): CampaignFormErrors {
+export function campaignInputFromForm(values: CampaignFormValues, includeRequirements: boolean): CampaignInput | null {
+  if (!isOfferType(values.offerType)) return null;
+  const input: CampaignInput = {
+    name: values.name.trim(),
+    description: values.description.trim(),
+    offer_type: values.offerType,
+    starts_on: values.startsOn,
+    ends_on: values.endsOn,
+    county_ids: [...values.countyIds],
+  };
+  if (!includeRequirements) return input;
+  const requirements = toDeliverableRequirements(values.requirements);
+  if (!requirements) return null;
+  return { ...input, deliverable_requirements: requirements };
+}
+
+export function validateCampaignForm(values: CampaignFormValues, includeRequirements = true): CampaignFormErrors {
   const errors: CampaignFormErrors = {};
 
   if (!values.name.trim()) errors.name = "Enter a campaign title.";
   if (!values.description.trim()) errors.description = "Enter a description.";
-  if (values.requirements.length === 0) {
-    errors.requirements = "Add at least one deliverable requirement.";
-  } else {
+  if (includeRequirements) {
+    if (values.requirements.length === 0) errors.requirements = "Add at least one deliverable requirement.";
     const requirementRows: Record<string, RequirementRowErrors> = {};
     for (const requirement of values.requirements) {
       const row: RequirementRowErrors = {};
-      if (!requirement.deliverableType) row.deliverableType = "Select Post, Story, or Reel.";
-      else if (!isDeliverableType(requirement.deliverableType)) {
+      if (!isDeliverableType(requirement.deliverableType)) {
         row.deliverableType = "Select Post, Story, or Reel.";
       }
       if (parseQuantity(requirement.quantity) == null) {
@@ -189,7 +199,7 @@ export function validateCampaignForm(values: CampaignFormValues): CampaignFormEr
     if (Object.keys(requirementRows).length > 0) errors.requirementRows = requirementRows;
   }
   if (!values.offerType) errors.offerType = "Select an offer type.";
-  else if (!offerValues.has(values.offerType)) errors.offerType = "Select gifted, dining, or paid.";
+  else if (!isOfferType(values.offerType)) errors.offerType = "Select gifted, dining, or paid.";
   if (!values.startsOn) errors.startsOn = "Enter a start date.";
   if (!values.endsOn) errors.endsOn = "Enter an end date.";
   else if (values.startsOn && values.endsOn < values.startsOn) {
@@ -210,6 +220,8 @@ type CampaignFormProps = {
   onPublish: () => void;
   actionsDisabled?: boolean;
   requirementsLocked?: boolean;
+  requirementsCheck?: PublishedRequirementsCheck | null;
+  saveMode?: "draft" | "open";
   variant?: "plain" | "page";
   banner?: ReactNode;
 };
@@ -224,6 +236,7 @@ function CountyField({
   error,
   showLegend,
   labelId,
+  disabled,
   onChange,
 }: {
   counties: CampaignCounty[];
@@ -231,6 +244,7 @@ function CountyField({
   error?: string;
   showLegend: boolean;
   labelId?: string;
+  disabled: boolean;
   onChange: (countyIds: number[]) => void;
 }) {
   const [search, setSearch] = useState("");
@@ -251,6 +265,7 @@ function CountyField({
   return (
     <fieldset
       className="min-w-0 space-y-2"
+      disabled={disabled}
       aria-invalid={Boolean(error) || undefined}
       aria-labelledby={labelId}
     >
@@ -311,6 +326,8 @@ function RequirementFields({
   values,
   errors,
   locked,
+  disabled,
+  requirementsCheck,
   onEdit,
   onRemove,
   onAdd,
@@ -318,6 +335,8 @@ function RequirementFields({
   values: CampaignFormValues;
   errors: CampaignFormErrors;
   locked: boolean;
+  disabled: boolean;
+  requirementsCheck?: PublishedRequirementsCheck | null;
   onEdit: (key: string, patch: Partial<DeliverableRequirementDraft>) => void;
   onRemove: (key: string) => void;
   onAdd: () => void;
@@ -331,7 +350,16 @@ function RequirementFields({
           : "Add each post, story, or reel and how many you need."}
       </p>
 
-      {values.requirements.map((requirement, index) => {
+      {requirementsCheck?.status === "loading" && <p role="status" className="text-sm">Checking saved deliverable requirements...</p>}
+      {requirementsCheck?.status === "error" && (
+        <div className="space-y-3">
+          <AppNotice tone="info" message="The campaign was published, but its saved deliverable requirements could not be verified." />
+          <AppButton variant="secondary" isDisabled={disabled} onPress={requirementsCheck.retry}>
+            Retry saved requirements
+          </AppButton>
+        </div>
+      )}
+      {!requirementsCheck && values.requirements.map((requirement, index) => {
         const rowErrors = errors.requirementRows?.[requirement.key];
         const position = index + 1;
         return (
@@ -347,7 +375,7 @@ function RequirementFields({
               options={[...deliverableTypeOptions]}
               placeholder="Select a type"
               error={rowErrors?.deliverableType}
-              disabled={locked}
+              disabled={disabled || locked}
               required
             />
             <AppInput
@@ -356,16 +384,16 @@ function RequirementFields({
               type="number"
               value={requirement.quantity}
               onChange={(quantity) => onEdit(requirement.key, { quantity })}
-              placeholder="1"
+              placeholder={locked ? undefined : "1"}
               error={rowErrors?.quantity}
-              disabled={locked}
+              disabled={disabled || locked}
               required
             />
             <AppButton
               type="button"
               variant="secondary"
               className="w-full md:mb-0.5 md:w-auto"
-              isDisabled={locked}
+              isDisabled={disabled || locked}
               onPress={() => onRemove(requirement.key)}
               aria-label={`Remove requirement ${position}`}
             >
@@ -377,15 +405,17 @@ function RequirementFields({
 
       {errors.requirements && <div className={errorClass}>{errors.requirements}</div>}
 
-      <AppButton
-        type="button"
-        variant="secondary"
-        className="w-full sm:w-auto"
-        isDisabled={locked}
-        onPress={onAdd}
-      >
-        Add requirement
-      </AppButton>
+      {!requirementsCheck && (
+        <AppButton
+          type="button"
+          variant="secondary"
+          className="w-full sm:w-auto"
+          isDisabled={disabled || locked}
+          onPress={onAdd}
+        >
+          Add requirement
+        </AppButton>
+      )}
     </fieldset>
   );
 }
@@ -394,6 +424,8 @@ function DetailFields({
   values,
   errors,
   locked,
+  disabled,
+  requirementsCheck,
   onChange,
   onEditRequirement,
   onRemoveRequirement,
@@ -402,6 +434,8 @@ function DetailFields({
   values: CampaignFormValues;
   errors: CampaignFormErrors;
   locked: boolean;
+  disabled: boolean;
+  requirementsCheck?: PublishedRequirementsCheck | null;
   onChange: (patch: Partial<CampaignFormValues>) => void;
   onEditRequirement: (key: string, patch: Partial<DeliverableRequirementDraft>) => void;
   onRemoveRequirement: (key: string) => void;
@@ -417,6 +451,7 @@ function DetailFields({
           onChange={(name) => onChange({ name })}
           placeholder="Spring tasting menu"
           error={errors.name}
+          disabled={disabled}
           required
         />
         <AppSelect
@@ -428,6 +463,7 @@ function DetailFields({
           placeholder="Select an offer type"
           helper="Gifted, dining, or paid."
           error={errors.offerType}
+          disabled={disabled}
           required
         />
       </div>
@@ -439,6 +475,7 @@ function DetailFields({
         onChange={(description) => onChange({ description })}
         placeholder="What creators should know about this collaboration."
         error={errors.description}
+        disabled={disabled}
         required
         rows={4}
       />
@@ -447,6 +484,8 @@ function DetailFields({
         values={values}
         errors={errors}
         locked={locked}
+        disabled={disabled}
+        requirementsCheck={requirementsCheck}
         onEdit={onEditRequirement}
         onRemove={onRemoveRequirement}
         onAdd={onAddRequirement}
@@ -458,10 +497,12 @@ function DetailFields({
 function ScheduleFields({
   values,
   errors,
+  disabled,
   onChange,
 }: {
   values: CampaignFormValues;
   errors: CampaignFormErrors;
+  disabled: boolean;
   onChange: (patch: Partial<CampaignFormValues>) => void;
 }) {
   return (
@@ -473,6 +514,7 @@ function ScheduleFields({
         value={values.startsOn}
         onChange={(startsOn) => onChange({ startsOn })}
         error={errors.startsOn}
+        disabled={disabled}
         required
       />
       <AppInput
@@ -482,6 +524,7 @@ function ScheduleFields({
         value={values.endsOn}
         onChange={(endsOn) => onChange({ endsOn })}
         error={errors.endsOn}
+        disabled={disabled}
         required
       />
     </div>
@@ -494,39 +537,48 @@ function Actions({
   onPublish,
   showHint,
   actionsDisabled,
+  saveMode,
 }: {
   submitting: "draft" | "open" | null;
   onSaveDraft: () => void;
   onPublish: () => void;
   showHint: boolean;
   actionsDisabled: boolean;
+  saveMode: "draft" | "open";
 }) {
   const busy = submitting !== null;
+  const openCampaign = saveMode === "open";
 
   return (
     <div className="space-y-3" aria-busy={busy}>
       {showHint && (
         <p className="text-sm">
-          Save Draft keeps the offer unpublished. Publish sets the campaign status to open.
+          {openCampaign
+            ? "Saving keeps this campaign open. Deliverable requirements stay as they were published."
+            : "Save Draft keeps the offer unpublished. Publish sets the campaign status to open."}
         </p>
       )}
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
-        <AppButton
-          type="button"
-          variant="secondary"
-          className="w-full sm:w-auto"
-          isDisabled={busy || actionsDisabled}
-          onPress={onSaveDraft}
-        >
-          {submitting === "draft" ? "Saving draft..." : "Save Draft"}
-        </AppButton>
+        {!openCampaign && (
+          <AppButton
+            type="button"
+            variant="secondary"
+            className="w-full sm:w-auto"
+            isDisabled={busy || actionsDisabled}
+            onPress={onSaveDraft}
+          >
+            {submitting === "draft" ? "Saving draft..." : "Save Draft"}
+          </AppButton>
+        )}
         <AppButton
           type="button"
           className="w-full sm:w-auto"
           isDisabled={busy || actionsDisabled}
           onPress={onPublish}
         >
-          {submitting === "open" ? "Publishing..." : "Publish"}
+          {openCampaign
+            ? (submitting === "open" ? "Saving..." : "Save changes")
+            : (submitting === "open" ? "Publishing..." : "Publish")}
         </AppButton>
       </div>
     </div>
@@ -563,9 +615,13 @@ export default function CampaignForm({
   onPublish,
   actionsDisabled = false,
   requirementsLocked = false,
+  requirementsCheck,
+  saveMode = "draft",
   variant = "plain",
   banner,
 }: CampaignFormProps) {
+  const checkingRequirements = requirementsCheck?.status === "loading";
+  const disabled = submitting !== null || checkingRequirements;
   const latest = useRef(values);
   latest.current = values;
 
@@ -580,6 +636,7 @@ export default function CampaignForm({
   }, [errors, variant]);
 
   function update(patch: Partial<CampaignFormValues>) {
+    if (disabled) return;
     const next = { ...latest.current, ...patch };
     latest.current = next;
     onChange(next);
@@ -611,18 +668,21 @@ export default function CampaignForm({
       values={values}
       errors={errors}
       locked={requirementsLocked}
+      disabled={disabled}
+      requirementsCheck={requirementsCheck}
       onChange={update}
       onEditRequirement={editRequirement}
       onRemoveRequirement={removeRequirement}
       onAddRequirement={addRequirement}
     />
   );
-  const schedule = <ScheduleFields values={values} errors={errors} onChange={update} />;
+  const schedule = <ScheduleFields values={values} errors={errors} disabled={disabled} onChange={update} />;
   const countiesField = (
     <CountyField
       counties={counties}
       selected={values.countyIds}
       error={errors.countyIds}
+      disabled={disabled}
       showLegend={variant !== "page"}
       labelId={variant === "page" ? "campaign-counties-label" : undefined}
       onChange={(countyIds) => update({ countyIds })}
@@ -634,7 +694,8 @@ export default function CampaignForm({
       onSaveDraft={onSaveDraft}
       onPublish={onPublish}
       showHint={variant === "page"}
-      actionsDisabled={actionsDisabled}
+      actionsDisabled={actionsDisabled || checkingRequirements}
+      saveMode={saveMode}
     />
   );
 

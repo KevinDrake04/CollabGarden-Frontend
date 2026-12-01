@@ -84,6 +84,18 @@ export function isCurrentSession(session: Session) {
   return sameSessionIdentity(session, readSession());
 }
 
+// Navigation or an account switch can make a late save or visibility response irrelevant.
+export function editorRequestCurrent(
+  signal: AbortSignal,
+  session: Session,
+  requestCampaignId: number | null,
+  routeCampaignId: number | null,
+) {
+  return !signal.aborted
+    && requestCampaignId === routeCampaignId
+    && isCurrentSession(session);
+}
+
 export function readSessionExpired() {
   return sessionStorage.getItem(expiredKey) === "1";
 }
