@@ -166,18 +166,18 @@ export function AdminCampaignRow({
   action,
 }: {
   name: string;
-  detail: string;
+  detail: ReactNode;
   description?: string | null;
   status: string;
   action?: ReactNode;
 }) {
   return (
-    <Card className={`${cardClass} flex flex-col gap-3`}>
+    <Card className={`${cardClass} flex min-w-0 flex-col gap-3`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <strong className="text-lg">{name}</strong>
+        <strong className="min-w-0 text-lg">{name}</strong>
         <AdminStatusBadge status={status} />
       </div>
-      <div className="text-sm text-[var(--cg-muted)]">{detail}</div>
+      <div className="min-w-0 text-sm text-[var(--cg-muted)]">{detail}</div>
       {description && <div className="text-sm">{description}</div>}
       {action}
     </Card>

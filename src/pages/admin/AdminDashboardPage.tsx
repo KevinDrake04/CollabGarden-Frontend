@@ -3,12 +3,18 @@ import { Link, useLocation, useParams } from "react-router";
 import {
   BadgeCheck,
   Ban,
+  Calendar,
   ClipboardCheck,
+  ClipboardList,
   Clock,
   LayoutDashboard,
   Mail,
+  MapPin,
   Megaphone,
+  RotateCw,
   Sparkles,
+  Store,
+  type LucideIcon,
 } from "lucide-react";
 import {
   AdminCampaignRow,
@@ -20,6 +26,7 @@ import {
   AppSearch,
   AppSelect,
   AppTextarea,
+  CompensationBadge,
   ConfirmDialog,
   FoundingMemberCard,
   LoadingSkeleton,
@@ -136,16 +143,34 @@ function memberDetails(entry: WaitlistEntry, counties: County[]) {
   return lines;
 }
 
+function metaLine(icon: LucideIcon, text: string, nowrap = false) {
+  const Icon = icon;
+  return (
+    <span className={`inline-flex items-center gap-1.5 ${nowrap ? "whitespace-nowrap" : "min-w-0"}`}>
+      <Icon size={15} className="shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />
+      <span className={nowrap ? "whitespace-nowrap" : "min-w-0"}>{text}</span>
+    </span>
+  );
+}
+
+function offerBadge(value: string | null) {
+  if (value === "paid" || value === "gifted" || value === "dining") {
+    return <CompensationBadge offer={value} />;
+  }
+  return offerLabel(value);
+}
+
 function campaignDetail(campaign: CampaignRecord, counties: County[], businesses: BusinessName[]) {
-  const parts = [
-    businessName(campaign.business_id, businesses),
-    offerLabel(campaign.offer_type),
-    formatDateRange(campaign.starts_on, campaign.ends_on),
-    countyList(campaign.county_ids, counties),
-  ];
   const requirements = deliverableSummary(campaign.deliverable_requirements);
-  if (requirements) parts.push(requirements);
-  return parts.join(" · ");
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+      {metaLine(Store, businessName(campaign.business_id, businesses))}
+      {metaLine(Calendar, formatDateRange(campaign.starts_on, campaign.ends_on))}
+      {metaLine(MapPin, countyList(campaign.county_ids, counties))}
+      {offerBadge(campaign.offer_type)}
+      {requirements ? metaLine(ClipboardList, requirements) : null}
+    </div>
+  );
 }
 
 function byName<T extends { name: string }>(items: T[]) {
@@ -625,6 +650,7 @@ export default function AdminDashboardPage() {
               onPress={data.reload}
               isDisabled={!showData || preview != null || data.refreshing || allLoading}
             >
+              {section === "campaigns" && <RotateCw aria-hidden="true" className="size-4!" />}
               {data.refreshing ? "Refreshing" : "Refresh"}
             </AppButton>
           </div>
@@ -964,37 +990,43 @@ export default function AdminDashboardPage() {
               >
                 <>
                   <div className="hidden overflow-x-auto rounded-2xl border border-[var(--cg-border)] bg-white xl:block">
-                    <table className="w-full min-w-[720px] text-left text-sm">
+                    <table className="w-full min-w-[960px] text-left text-sm">
                       <caption className="sr-only">Administrator campaigns</caption>
                       <thead className="border-b border-[var(--cg-border)] text-[var(--cg-muted)]">
                         <tr>
-                          <th className="px-4 py-3 font-medium" scope="col">Campaign</th>
-                          <th className="px-4 py-3 font-medium" scope="col">Status</th>
-                          <th className="px-4 py-3 font-medium" scope="col">Business</th>
-                          <th className="px-4 py-3 font-medium" scope="col">Offer</th>
-                          <th className="px-4 py-3 font-medium" scope="col">Dates</th>
-                          <th className="px-4 py-3 font-medium" scope="col">Counties</th>
+                          <th className="min-w-56 px-4 py-3 font-medium" scope="col">Campaign</th>
+                          <th className="w-px whitespace-nowrap px-4 py-3 font-medium" scope="col">Status</th>
+                          <th className="w-px whitespace-nowrap px-4 py-3 font-medium" scope="col">Business</th>
+                          <th className="w-px whitespace-nowrap px-4 py-3 font-medium" scope="col">Offer</th>
+                          <th className="w-px whitespace-nowrap px-4 py-3 font-medium" scope="col">Dates</th>
+                          <th className="min-w-52 px-4 py-3 font-medium" scope="col">Counties</th>
                         </tr>
                       </thead>
                       <tbody>
                         {visibleCampaigns.map((campaign) => {
                           const requirements = deliverableSummary(campaign.deliverable_requirements);
                           return (
-                            <tr key={campaign.campaign_id} className="border-b border-[var(--cg-border)] last:border-b-0">
+                            <tr key={campaign.campaign_id} className="border-b border-[var(--cg-border)] align-top last:border-b-0">
                               <th className="px-4 py-3 font-semibold" scope="row">
                                 {campaign.name}
                                 {campaign.description && (
                                   <div className="mt-1 font-normal text-[var(--cg-muted)]">{campaign.description}</div>
                                 )}
                                 {requirements && (
-                                  <div className="mt-1 font-normal text-[var(--cg-muted)]">{requirements}</div>
+                                  <div className="mt-1 font-normal text-[var(--cg-muted)]">
+                                    {metaLine(ClipboardList, requirements)}
+                                  </div>
                                 )}
                               </th>
-                              <td className="px-4 py-3"><AdminStatusBadge status={campaign.status} /></td>
-                              <td className="px-4 py-3">{businessName(campaign.business_id, data.businesses)}</td>
-                              <td className="px-4 py-3">{offerLabel(campaign.offer_type)}</td>
-                              <td className="px-4 py-3">{formatDateRange(campaign.starts_on, campaign.ends_on)}</td>
-                              <td className="px-4 py-3">{countyList(campaign.county_ids, data.counties)}</td>
+                              <td className="whitespace-nowrap px-4 py-3"><AdminStatusBadge status={campaign.status} /></td>
+                              <td className="whitespace-nowrap px-4 py-3">
+                                {metaLine(Store, businessName(campaign.business_id, data.businesses), true)}
+                              </td>
+                              <td className="whitespace-nowrap px-4 py-3">{offerBadge(campaign.offer_type)}</td>
+                              <td className="whitespace-nowrap px-4 py-3">
+                                {metaLine(Calendar, formatDateRange(campaign.starts_on, campaign.ends_on), true)}
+                              </td>
+                              <td className="min-w-52 px-4 py-3">{metaLine(MapPin, countyList(campaign.county_ids, data.counties))}</td>
                             </tr>
                           );
                         })}

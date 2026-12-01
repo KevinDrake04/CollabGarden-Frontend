@@ -176,14 +176,22 @@ const offerDetails = {
   dining: { label: "Dining", icon: Utensils, color: "accent" },
 } as const;
 
+export function CompensationBadge({ offer }: { offer: OfferType }) {
+  const compensation = offerDetails[offer];
+  return (
+    <Chip size="sm" variant="soft" color={compensation.color} className="gap-1">
+      <compensation.icon size={13} aria-hidden="true" />{compensation.label}
+    </Chip>
+  );
+}
+
 export function CampaignMetadata({ location, date, offer, budget }: {
   location?: string;
   date?: string;
   offer?: OfferType | null;
   budget?: string;
 }) {
-  const compensation = offer ? offerDetails[offer] : null;
-  if (!location && !date && !compensation && !budget) return null;
+  if (!location && !date && !offer && !budget) return null;
 
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-xs font-medium text-[var(--cg-muted)]">
@@ -199,11 +207,7 @@ export function CampaignMetadata({ location, date, offer, budget }: {
           <span className="min-w-0 wrap-anywhere">{date}</span>
         </span>
       )}
-      {compensation && (
-        <Chip size="sm" variant="soft" color={compensation.color} className="gap-1">
-          <compensation.icon size={13} aria-hidden="true" />{compensation.label}
-        </Chip>
-      )}
+      {offer && <CompensationBadge offer={offer} />}
       {budget && <span className="inline-flex items-center gap-1.5"><Banknote size={15} aria-hidden="true" />{budget}</span>}
     </div>
   );
