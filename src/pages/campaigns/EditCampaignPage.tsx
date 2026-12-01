@@ -3,27 +3,33 @@ import { Link, useLocation, useParams } from "react-router";
 import { AppButton, AppNotice, LoadingSkeleton } from "../../components";
 import { AuthError, verifiedBusinessIds } from "../../api/auth";
 import {
+  editorRequestCurrent,
   expireSession,
+  isCurrentSession,
+  readSession,
   readSessionExpired,
   refreshSession,
+  sameSessionIdentity,
   useExpiredSessionRedirect,
+  watchSession,
   type Session,
 } from "../auth/session";
 import { getCounties, loadBusinesses, type County } from "../../api/directory";
 import { businessSearch } from "../dashboard/shared/selectedBusiness";
 import {
   CampaignApiError,
+  campaignKeepingLockedRequirements,
   getCampaign,
   saveExistingCampaign,
+  verifyDraftForSave,
   type Campaign,
-  type CampaignInput,
-  type OfferType,
 } from "../../api/campaigns";
+import { publicationFor, usePublishedRequirements, type PublicationFeedback } from "./publicationResult";
 import CampaignForm, {
+  campaignInputFromForm,
   campaignToFormValues,
   emptyCampaignForm,
   hasCampaignErrors,
-  toDeliverableRequirements,
   validateCampaignForm,
   type CampaignFormErrors,
   type CampaignFormValues,
@@ -36,35 +42,15 @@ type Editor =
   | { status: "no-business" }
   | { status: "error"; message: string }
   | { status: "denied" }
-  | { status: "not-draft"; campaignStatus: Campaign["status"] }
+  | { status: "closed" }
   | { status: "ready"; counties: County[]; businessName: string; campaign: Campaign };
-
-function isOfferType(value: string): value is OfferType {
-  return value === "gifted" || value === "dining" || value === "paid";
-}
-
-function toInput(values: CampaignFormValues): CampaignInput | null {
-  const deliverableRequirements = toDeliverableRequirements(values.requirements);
-  if (!isOfferType(values.offerType) || !deliverableRequirements) return null;
-  return {
-    name: values.name.trim(),
-    description: values.description.trim(),
-    offer_type: values.offerType,
-    starts_on: values.startsOn,
-    ends_on: values.endsOn,
-    county_ids: values.countyIds,
-    deliverable_requirements: deliverableRequirements,
-  };
-}
 
 function isAbort(error: unknown) {
   return error instanceof Error && error.name === "AbortError";
 }
 
 function failureMessage(error: unknown) {
-  if (error instanceof CampaignApiError || error instanceof AuthError || error instanceof Error) {
-    return error.message || "The campaign could not be saved.";
-  }
+  if (error instanceof Error && error.message) return error.message;
   return "The campaign could not be saved.";
 }
 
@@ -72,25 +58,11 @@ function loadFailure(error: unknown) {
   if (error instanceof CampaignApiError) {
     if (error.status === 403) return "You do not have permission to edit this campaign.";
     if (error.status === 404) {
-      return "This draft could not be found, or this account cannot open it.";
+      return "This campaign could not be found, or this account cannot open it.";
     }
-    return error.message || "This draft could not be loaded.";
   }
-  if (error instanceof AuthError || error instanceof Error) {
-    return error.message || "This draft could not be loaded.";
-  }
-  return "This draft could not be loaded.";
-}
-
-function savedMessage(campaign: Campaign) {
-  const name = campaign.name.trim() || "This campaign";
-  if (campaign.status === "draft") {
-    return `${name} was saved as a draft. It is not listed publicly.`;
-  }
-  if (campaign.status === "open") {
-    return `${name} was published and is open for discovery.`;
-  }
-  return `${name} was saved with status ${campaign.status}.`;
+  if (error instanceof Error && error.message) return error.message;
+  return "This campaign could not be loaded.";
 }
 
 function partialMessage(campaign: Campaign, target: "draft" | "open", detail: string) {
@@ -100,16 +72,10 @@ function partialMessage(campaign: Campaign, target: "draft" | "open", detail: st
 
 function roleNotice(role: Session["role"]) {
   if (role === "creator") {
-    return "Creator accounts cannot edit campaigns. Use a business account that owns this draft.";
+    return "Creator accounts cannot edit campaigns. Use a business account that owns this campaign.";
   }
   if (role === "admin") return "Administrator accounts cannot edit campaigns.";
   return "This account cannot edit campaigns.";
-}
-
-function notDraftMessage(status: Campaign["status"]) {
-  if (status === "open") return "This campaign is already open, so it cannot be edited as a draft.";
-  if (status === "closed") return "This campaign is closed, so it cannot be edited as a draft.";
-  return "This campaign is not an editable draft.";
 }
 
 async function loadCounties(signal: AbortSignal) {
@@ -117,13 +83,13 @@ async function loadCounties(signal: AbortSignal) {
     const counties = await getCounties(signal);
     if (signal.aborted) return [];
     if (counties.length === 0) {
-      throw new Error("Couldn't load counties, so this draft cannot be edited yet.");
+      throw new Error("Couldn't load counties, so this campaign cannot be edited yet.");
     }
     return counties;
   } catch (error) {
     if (isAbort(error) || signal.aborted) throw error;
     if (error instanceof Error && error.message.startsWith("Couldn't load counties")) throw error;
-    throw new Error("Couldn't load counties, so this draft cannot be edited yet.");
+    throw new Error("Couldn't load counties, so this campaign cannot be edited yet.");
   }
 }
 
@@ -151,10 +117,16 @@ export default function EditCampaignPage() {
   const [errors, setErrors] = useState<CampaignFormErrors>({});
   const [submitting, setSubmitting] = useState<"draft" | "open" | null>(null);
   const [apiError, setApiError] = useState("");
-  const [saved, setSaved] = useState<Campaign | null>(null);
+  const [publication, setPublication] = useState<PublicationFeedback | null>(null);
   const request = useRef<AbortController | null>(null);
   const campaignRef = useRef<Campaign | null>(null);
-  const publishedRef = useRef(false);
+  const routeCampaignId = useRef<number | null>(idIsValid ? campaignId : null);
+  const sessionSeen = useRef<Session | null>(readSession());
+  const [sessionKey, setSessionKey] = useState(() => {
+    const current = readSession();
+    return current ? `${current.userId}:${current.role}:${current.accessToken}` : "";
+  });
+  routeCampaignId.current = idIsValid ? campaignId : null;
 
   if (seenKey !== idKey) {
     setSeenKey(idKey);
@@ -162,32 +134,47 @@ export default function EditCampaignPage() {
     setValues(emptyCampaignForm());
     setErrors({});
     setApiError("");
-    setSaved(null);
+    setPublication(null);
     setSubmitting(null);
   }
 
   const view: Editor = seenKey === idKey ? editor : { status: "loading" };
   const ready = view.status === "ready" ? view : null;
   campaignRef.current = ready?.campaign ?? null;
-  publishedRef.current = ready?.campaign.status === "open";
 
-  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => watchSession(() => {
+    const next = readSession();
+    const previous = sessionSeen.current;
+    sessionSeen.current = next;
+    if (!sameSessionIdentity(previous, next)) request.current?.abort();
+    const nextKey = next ? `${next.userId}:${next.role}:${next.accessToken}` : "";
+    setSessionKey(nextKey);
+  }), []);
+
+  useEffect(() => () => {
+    request.current?.abort();
+  }, [campaignId, sessionKey]);
 
   useEffect(() => {
     if (!idIsValid) return;
     const controller = new AbortController();
+    const started = readSession();
     setEditor({ status: "loading" });
     setApiError("");
-    setSaved(null);
+    setPublication(null);
 
     async function load() {
+      let session: Session | null = null;
       try {
-        const session = await refreshSession(controller.signal);
-        if (controller.signal.aborted) return;
+        session = await refreshSession(controller.signal);
+        if (controller.signal.aborted || routeCampaignId.current !== campaignId) return;
+        if (started && !isCurrentSession(started) && (!session || !isCurrentSession(session))) return;
         if (!session) {
+          if (readSession()) return;
           if (!readSessionExpired()) setEditor({ status: "signed-out" });
           return;
         }
+        if (!isCurrentSession(session)) return;
         if (session.role !== "business") {
           setEditor({ status: "wrong-role", role: session.role });
           return;
@@ -199,13 +186,13 @@ export default function EditCampaignPage() {
         }
 
         const campaign = await getCampaign(campaignId, session.accessToken, controller.signal);
-        if (controller.signal.aborted) return;
+        if (!editorRequestCurrent(controller.signal, session, campaignId, routeCampaignId.current)) return;
         if (!businessIds.includes(campaign.business_id)) {
           setEditor({ status: "denied" });
           return;
         }
-        if (campaign.status !== "draft") {
-          setEditor({ status: "not-draft", campaignStatus: campaign.status });
+        if (campaign.status === "closed") {
+          setEditor({ status: "closed" });
           return;
         }
 
@@ -213,14 +200,17 @@ export default function EditCampaignPage() {
           loadCounties(controller.signal),
           loadBusinessName(campaign.business_id),
         ]);
-        if (controller.signal.aborted) return;
+        if (!editorRequestCurrent(controller.signal, session, campaignId, routeCampaignId.current)) return;
         setValues(campaignToFormValues(campaign));
         setErrors({});
         setEditor({ status: "ready", counties, businessName, campaign });
       } catch (error) {
         if (controller.signal.aborted || isAbort(error)) return;
-        if ((error instanceof CampaignApiError || error instanceof AuthError) && error.status === 401) {
-          expireSession();
+        if (started && !isCurrentSession(started)) return;
+        if (session && !isCurrentSession(session)) return;
+        if (routeCampaignId.current !== campaignId) return;
+        if ((error instanceof CampaignApiError || error instanceof AuthError) && error.status === 401 && session) {
+          expireSession(session);
           return;
         }
         setEditor({ status: "error", message: loadFailure(error) });
@@ -229,40 +219,73 @@ export default function EditCampaignPage() {
 
     load();
     return () => controller.abort();
-  }, [campaignId, idIsValid, retry]);
+  }, [campaignId, idIsValid, retry, sessionKey]);
 
-  async function submit(target: "draft" | "open") {
-    const current = campaignRef.current;
-    if (!current || current.status !== "draft") return;
-    const existingId = current.campaign_id;
-    const businessId = current.business_id;
+  function saveStillCurrent(signal: AbortSignal, session: Session, existingId: number) {
+    return editorRequestCurrent(signal, session, existingId, routeCampaignId.current);
+  }
 
-    const nextErrors = validateCampaignForm(values);
-    setErrors(nextErrors);
-    setApiError("");
-    setSaved(null);
-    if (hasCampaignErrors(nextErrors)) return;
-
-    const input = toInput(values);
-    if (!input) {
-      setErrors(validateCampaignForm(values));
+  function remember(campaign: Campaign) {
+    if (campaign.status === "closed") {
+      setEditor({ status: "closed" });
+      setApiError("This campaign is closed, so it cannot be edited.");
       return;
     }
+    if (campaign.status === "open" && Array.isArray(campaign.deliverable_requirements)) {
+      const { requirements } = campaignToFormValues(campaign);
+      setValues((current) => ({ ...current, requirements }));
+    }
+    setEditor((current) => (
+      current.status === "ready" && current.campaign.campaign_id === campaign.campaign_id
+        ? { ...current, campaign }
+        : current
+    ));
+  }
+
+  const pendingRequirements = ready?.campaign.status === "open" && !Array.isArray(ready.campaign.deliverable_requirements)
+    ? { campaignId: ready.campaign.campaign_id, businessId: ready.campaign.business_id }
+    : null;
+  const requirementsCheck = usePublishedRequirements(pendingRequirements, (record) => {
+    const campaign = campaignRef.current;
+    if (campaign?.campaign_id !== record.campaign_id || routeCampaignId.current !== record.campaign_id) return;
+    remember({ ...campaign, status: record.status, deliverable_requirements: record.deliverable_requirements });
+  });
+
+  async function submit(target: "draft" | "open") {
+    const loadedCampaign = campaignRef.current;
+    if (submitting || requirementsCheck?.status === "loading" || !loadedCampaign || loadedCampaign.status === "closed") return;
+    const requested = loadedCampaign.status === "open" ? "open" : target;
+    const existingId = loadedCampaign.campaign_id;
+    const businessId = loadedCampaign.business_id;
+    const includeRequirements = loadedCampaign.status === "draft";
+
+    const nextErrors = validateCampaignForm(values, includeRequirements);
+    setErrors(nextErrors);
+    setApiError("");
+    setPublication(null);
+    if (hasCampaignErrors(nextErrors)) return;
+
+    const input = campaignInputFromForm(values, includeRequirements);
+    if (!input) return;
 
     const controller = new AbortController();
     request.current?.abort();
     request.current = controller;
-    setSubmitting(target);
+    setSubmitting(requested);
+    const started = readSession();
+    let fresh: Session | null = null;
 
     try {
-      const fresh = await refreshSession(controller.signal);
-      if (controller.signal.aborted) return;
+      fresh = await refreshSession(controller.signal);
+      if (controller.signal.aborted || routeCampaignId.current !== existingId) return;
       if (!fresh) {
+        if (readSession()) return;
         if (!readSessionExpired()) {
           setApiError("Sign in with a business account before saving or publishing.");
         }
         return;
       }
+      if (!saveStillCurrent(controller.signal, fresh, existingId)) return;
       if (fresh.role !== "business") {
         setApiError("This account cannot edit campaigns.");
         return;
@@ -272,49 +295,63 @@ export default function EditCampaignPage() {
         setApiError("This account cannot edit a campaign for that business.");
         return;
       }
+      if (includeRequirements) {
+        await verifyDraftForSave(existingId, businessId, fresh.accessToken, controller.signal);
+        if (!saveStillCurrent(controller.signal, fresh, existingId)) return;
+      }
 
       const campaign = await saveExistingCampaign({
         campaignId: existingId,
         input,
-        target,
+        target: requested,
         token: fresh.accessToken,
-        includeRequirements: true,
+        includeRequirements,
         signal: controller.signal,
       });
-      if (controller.signal.aborted) return;
-      if (campaign.campaign_id !== existingId) {
+      if (!saveStillCurrent(controller.signal, fresh, existingId)) return;
+      if (campaign.campaign_id !== existingId || campaign.business_id !== businessId) {
         setApiError("The server did not update this campaign.");
         return;
       }
-      setEditor((editorState) => (
-        editorState.status === "ready" ? { ...editorState, campaign } : editorState
-      ));
-      if (campaign.status !== target) {
+      const nextCampaign = includeRequirements
+        ? campaign
+        : campaignKeepingLockedRequirements(loadedCampaign, campaign);
+      remember(nextCampaign);
+      if (nextCampaign.status === "closed") return;
+      if (nextCampaign.status !== requested) {
         setApiError(partialMessage(
-          campaign,
-          target,
+          nextCampaign,
+          requested,
           "The campaign status did not match the requested status.",
         ));
         return;
       }
-      setSaved(campaign);
+      const feedback = await publicationFor(nextCampaign, controller.signal);
+      if (!saveStillCurrent(controller.signal, fresh, existingId)) return;
+      setPublication(feedback);
     } catch (error) {
+      // An error from the old editor must not clear a newer session or appear on another campaign.
       if (controller.signal.aborted || isAbort(error)) return;
-      if ((error instanceof AuthError || error instanceof CampaignApiError) && error.status === 401) {
-        expireSession();
+      if (routeCampaignId.current !== existingId) return;
+      if (started && !isCurrentSession(started)) return;
+      if (fresh && !isCurrentSession(fresh)) return;
+      if (fresh && (error instanceof AuthError || error instanceof CampaignApiError) && error.status === 401) {
+        expireSession(fresh);
         return;
       }
-      if (error instanceof CampaignApiError && error.campaign?.campaign_id === existingId) {
+      if (error instanceof CampaignApiError && error.campaign?.campaign_id === existingId && error.campaign.business_id === businessId) {
         const kept = error.campaign;
-        setEditor((editorState) => (
-          editorState.status === "ready" ? { ...editorState, campaign: kept } : editorState
-        ));
-        setApiError(partialMessage(kept, target, error.message));
+        const nextCampaign = includeRequirements
+          ? kept
+          : campaignKeepingLockedRequirements(loadedCampaign, kept);
+        remember(nextCampaign);
+        if (nextCampaign.status === "closed") return;
+        setApiError(partialMessage(nextCampaign, requested, error.message));
         return;
       }
       setApiError(failureMessage(error));
     } finally {
-      if (!controller.signal.aborted) setSubmitting(null);
+      if (request.current === controller) setSubmitting(null);
     }
   }
 
@@ -327,8 +364,19 @@ export default function EditCampaignPage() {
       {apiError && (
         <AppNotice tone="error" message={apiError} onClose={() => setApiError("")} />
       )}
-      {saved && (
-        <AppNotice tone="success" message={savedMessage(saved)} onClose={() => setSaved(null)} />
+      {publication?.success && (
+        <AppNotice
+          tone="success"
+          message={publication.success}
+          onClose={() => setPublication((current) => (current ? { ...current, success: "" } : null))}
+        />
+      )}
+      {publication?.notice && (
+        <AppNotice
+          tone="info"
+          message={publication.notice}
+          onClose={() => setPublication((current) => (current ? { ...current, notice: null } : null))}
+        />
       )}
       {published && (
         <Link
@@ -352,12 +400,14 @@ export default function EditCampaignPage() {
         </Link>
         <div className="mt-4 max-w-2xl">
           <h1 className="font-bold tracking-tight text-[var(--cg-primary-dark)]">
-            Edit draft
+            {ready?.campaign.status === "draft" ? "Edit draft" : "Edit campaign"}
           </h1>
           <p className="mt-3 text-base">
             {published
-              ? "This campaign was published and is open for discovery."
-              : "Update this saved draft, then save it or publish it. Saving and publishing update this campaign."}
+              ? "Update this open campaign. Saving keeps it open, and deliverable requirements stay locked."
+              : ready?.campaign.status === "draft"
+                ? "Update this saved draft, then save it or publish it. Saving and publishing update this campaign."
+                : "Drafts can be saved or published. An open campaign stays open when it is saved. Closed campaigns cannot be edited."}
           </p>
         </div>
 
@@ -368,7 +418,7 @@ export default function EditCampaignPage() {
         )}
 
         {idIsValid && view.status === "loading" && !readSessionExpired() && (
-          <div className="mt-8 space-y-4" aria-label="Loading draft">
+          <div className="mt-8 space-y-4" aria-label="Loading campaign">
             <LoadingSkeleton lines={4} />
             <LoadingSkeleton lines={2} />
           </div>
@@ -381,7 +431,7 @@ export default function EditCampaignPage() {
           <div className="mt-6 space-y-3">
             <AppNotice
               tone="info"
-              message="Sign in with a business account to edit this draft."
+              message="Sign in with a business account to edit this campaign."
             />
             <Link
               to="/login"
@@ -403,7 +453,7 @@ export default function EditCampaignPage() {
           <div className="mt-6">
             <AppNotice
               tone="info"
-              message="This account is not linked to a business, so this draft cannot be edited."
+              message="This account is not linked to a business, so this campaign cannot be edited."
             />
           </div>
         )}
@@ -417,17 +467,9 @@ export default function EditCampaignPage() {
           </div>
         )}
 
-        {idIsValid && view.status === "not-draft" && (
-          <div className="mt-6 space-y-3">
-            <AppNotice tone="error" message={notDraftMessage(view.campaignStatus)} />
-            {view.campaignStatus === "open" && (
-              <Link
-                to="/campaigns"
-                className="inline-flex text-sm font-semibold text-[var(--cg-primary-dark)] no-underline"
-              >
-                View open campaigns
-              </Link>
-            )}
+        {idIsValid && view.status === "closed" && (
+          <div className="mt-6">
+            <AppNotice tone="error" message="This campaign is closed, so it cannot be edited." />
           </div>
         )}
 
@@ -460,15 +502,16 @@ export default function EditCampaignPage() {
                 errors={errors}
                 counties={ready.counties}
                 submitting={submitting}
-                actionsDisabled={ready.campaign.status !== "draft"}
+                saveMode={published ? "open" : "draft"}
                 requirementsLocked={ready.campaign.status !== "draft"}
-                banner={apiError || saved || published ? banner : null}
+                requirementsCheck={requirementsCheck}
+                banner={apiError || publication?.success || publication?.notice || published ? banner : null}
                 onChange={(next) => {
                   setValues(next);
                   setErrors({});
-                  if (!publishedRef.current) {
+                  setPublication(null);
+                  if (!published) {
                     setApiError("");
-                    setSaved(null);
                   }
                 }}
                 onSaveDraft={() => submit("draft")}

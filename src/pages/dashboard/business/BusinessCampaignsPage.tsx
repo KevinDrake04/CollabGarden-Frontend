@@ -3,6 +3,8 @@ import { Link } from "react-router";
 import { AppButton, AppNotice, DashboardEmptyState, LoadingSkeleton } from "../../../components";
 import { verifiedBusinessIds } from "../../../api/auth";
 import { loadCounties, type County } from "../../../api/directory";
+import { useOwnProfile } from "../../auth/workspaceProfile";
+import { BusinessApprovalNotice } from "./BusinessApprovalNotice";
 import { CampaignGrid } from "./BusinessDashboard";
 import { useBusinessCampaigns } from "./useBusinessCampaigns";
 import { BusinessSwitcher, useBusinessNames, useSelectedBusiness } from "../shared/selectedBusiness";
@@ -20,7 +22,12 @@ export default function BusinessCampaignsPage() {
   const ready = accountState === "ready" && session?.role === "business";
   const { selected, choose } = useSelectedBusiness(session?.userId ?? null, ids, session?.businessId ?? null, ready);
   const names = useBusinessNames(ready && ids.length > 1 ? ids : []);
-  const { load: campaignLoad, retry: retryCampaigns } = useBusinessCampaigns(ready ? session : null);
+  const {
+    load: campaignLoad,
+    retry: retryCampaigns,
+    applyConfirmedClose,
+  } = useBusinessCampaigns(ready ? session : null);
+  const ownBusiness = useOwnProfile(ready ? session : null, "business");
   const [counties, setCounties] = useState<County[]>([]);
   const hasBusinesses = ids.length > 0;
 
@@ -62,6 +69,9 @@ export default function BusinessCampaignsPage() {
       </div>
 
       <AccountCheck state={accountState} message={accountError} onRetry={retry} />
+      {ready && (
+        <BusinessApprovalNotice profile={ownBusiness} businessId={selected} />
+      )}
 
       {ready && ids.length === 0 && (
         <AppNotice
@@ -88,7 +98,13 @@ export default function BusinessCampaignsPage() {
         <DashboardEmptyState message="No campaigns were returned for this business." />
       )}
       {ready && campaignLoad.status === "ready" && campaigns.length > 0 && (
-        <CampaignGrid campaigns={campaigns} counties={counties} session={session} />
+        <CampaignGrid
+          campaigns={campaigns}
+          counties={counties}
+          session={session}
+          selectedBusinessId={selected}
+          onClosed={applyConfirmedClose}
+        />
       )}
     </div>
   );

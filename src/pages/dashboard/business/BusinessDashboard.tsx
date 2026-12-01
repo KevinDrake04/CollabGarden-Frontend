@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { ClipboardList, List, Megaphone } from "lucide-react";
+import { CircleX, ClipboardList, List, Megaphone, Pencil } from "lucide-react";
 import {
   AppButton,
   AppNotice,
   CampaignCard,
+  ConfirmDialog,
   DashboardEmptyState,
   DashboardStatCard,
   LoadingSkeleton,
@@ -17,11 +18,18 @@ import {
   loadCampaignDeliverables,
   type CampaignAccess,
 } from "../../../api/collaborations";
-import type { Campaign } from "../../../api/campaigns";
+import {
+  CampaignApiError,
+  canApplyClosedCampaign,
+  closeCampaign,
+  closeTargetStillVisible,
+  type Campaign,
+} from "../../../api/campaigns";
 import { loadCounties, type County } from "../../../api/directory";
 import { expireSession, isCurrentSession } from "../../auth/session";
 import { useOwnProfile, useWorkspaceProfile } from "../../auth/workspaceProfile";
 import { CampaignApplications } from "./CampaignApplications";
+import { BusinessApprovalNotice } from "./BusinessApprovalNotice";
 import { useBusinessCampaigns } from "./useBusinessCampaigns";
 import { DeliverableOverview } from "../shared/DeliverableOverview";
 import { countyLabel, dateLabel, requirementsLabel, statusLabel } from "../shared/campaignLabels";
@@ -39,44 +47,169 @@ type DeliverableLoad =
   | { status: "error"; message: string }
   | { status: "ready"; session: Session; businessId: number; access: CampaignAccess[] };
 
+function closeFailure(error: unknown) {
+  if (error instanceof CampaignApiError) {
+    if (error.status === 403) return "You do not have permission to close this campaign. It is still shown as open.";
+    if (error.status === 404) return "This campaign could not be found. It is still shown as open.";
+    if (error.message === "The campaign was not confirmed as closed.") {
+      return "Closing could not be confirmed. This campaign is still shown as open.";
+    }
+    return `${error.message} This campaign is still shown as open.`;
+  }
+  return "The close request did not finish. This campaign is still shown as open.";
+}
+
 export function CampaignGrid({
   campaigns,
   counties,
   session,
+  selectedBusinessId,
+  onClosed,
 }: {
   campaigns: Campaign[];
   counties: County[];
   session: Session;
+  selectedBusinessId: number | null;
+  onClosed: (campaign: Campaign) => void;
 }) {
   const navigate = useNavigate();
+  const [pendingClose, setPendingClose] = useState<Campaign | null>(null);
+  const [closeError, setCloseError] = useState("");
+  const [closing, setClosing] = useState(false);
+  // Block a second confirmation before React renders the disabled buttons.
+  const closeLock = useRef(false);
+  const lastCloseTarget = useRef<Campaign | null>(null);
+  const confirmationScope = `${session.userId}:${session.accessToken}:${session.role}:${selectedBusinessId ?? ""}`;
+  const confirmationScopeRef = useRef(confirmationScope);
+  const [seenConfirmationScope, setSeenConfirmationScope] = useState(confirmationScope);
+  confirmationScopeRef.current = confirmationScope;
+  if (seenConfirmationScope !== confirmationScope) {
+    setSeenConfirmationScope(confirmationScope);
+    setPendingClose(null);
+    setCloseError("");
+    lastCloseTarget.current = null;
+  }
+  // Keep the campaign name in the dialog during its exit animation.
+  const describedClose = pendingClose ?? lastCloseTarget.current;
+
+  async function confirmClose() {
+    const campaign = pendingClose;
+    const scopeAtConfirm = confirmationScope;
+    if (!campaign || closeLock.current || closing) return;
+    if (campaign.status !== "open" || !verifiedBusinessIds(session).includes(campaign.business_id)) {
+      setCloseError("This account cannot close this campaign. It is still shown as open.");
+      return;
+    }
+    if (!closeTargetStillVisible(campaign, selectedBusinessId, campaigns)) {
+      setCloseError("This campaign is not open for the selected business. It is still shown as open.");
+      return;
+    }
+    closeLock.current = true;
+    setClosing(true);
+    setCloseError("");
+    try {
+      const updated = await closeCampaign(campaign.campaign_id, session.accessToken);
+      const sessionCurrent = isCurrentSession(session);
+      const scopeCurrent = confirmationScopeRef.current === scopeAtConfirm;
+      if (!canApplyClosedCampaign(updated, campaign, verifiedBusinessIds(session), sessionCurrent)) {
+        if (!sessionCurrent || !scopeCurrent) return;
+        setCloseError("Closing could not be confirmed. This campaign is still shown as open.");
+        return;
+      }
+      // A confirmed close can still update its campaign after the business selection changes.
+      onClosed(updated);
+      if (scopeCurrent) setPendingClose(null);
+    } catch (error) {
+      if (!isCurrentSession(session)) return;
+      if (error instanceof CampaignApiError && error.status === 401) {
+        expireSession(session);
+        return;
+      }
+      if (confirmationScopeRef.current !== scopeAtConfirm) return;
+      setCloseError(closeFailure(error));
+    } finally {
+      closeLock.current = false;
+      setClosing(false);
+    }
+  }
+
   return (
-    <div className="grid gap-4 md:grid-cols-2">
-      {campaigns.map((campaign) => {
-        const draft = campaign.status === "draft";
-        return (
-          <CampaignCard
-            key={campaign.campaign_id}
-            title={campaign.name}
-            description={campaign.description?.trim() || "No description was provided."}
-            status={statusLabel(campaign.status)}
-            location={countyLabel(campaign.county_ids, counties)}
-            date={dateLabel(campaign)}
-            offer={campaign.offer_type}
-            note={requirementsLabel(campaign.deliverable_requirements)}
-            actionLabel={draft ? "Edit draft" : undefined}
-            onAction={draft ? () => navigate(`/campaigns/${campaign.campaign_id}/edit`) : undefined}
-          >
-            {!draft && (
-              <CampaignApplications
-                key={`${session.userId}:${session.accessToken}`}
-                campaignId={campaign.campaign_id}
-                session={session}
-              />
-            )}
-          </CampaignCard>
-        );
-      })}
-    </div>
+    <>
+      <div className="grid gap-4 md:grid-cols-2">
+        {campaigns.map((campaign) => {
+          const draft = campaign.status === "draft";
+          const open = campaign.status === "open";
+          return (
+            <CampaignCard
+              key={campaign.campaign_id}
+              title={campaign.name}
+              description={campaign.description?.trim() || "No description was provided."}
+              status={statusLabel(campaign.status)}
+              location={countyLabel(campaign.county_ids, counties)}
+              date={dateLabel(campaign)}
+              offer={campaign.offer_type}
+              note={requirementsLabel(campaign.deliverable_requirements)}
+            >
+              {(draft || open) && (
+                <div className="flex flex-wrap gap-2">
+                  <AppButton
+                    variant="secondary"
+                    className="self-start"
+                    onPress={() => navigate(`/campaigns/${campaign.campaign_id}/edit`)}
+                  >
+                    <Pencil aria-hidden="true" className="size-4!" />
+                    {draft ? "Edit draft" : "Edit campaign"}
+                  </AppButton>
+                  {open && (
+                    <AppButton
+                      variant="neutral"
+                      className="self-start"
+                      isDisabled={closing}
+                      onPress={() => {
+                        setCloseError("");
+                        lastCloseTarget.current = campaign;
+                        setPendingClose(campaign);
+                      }}
+                    >
+                      <CircleX aria-hidden="true" className="size-4!" />
+                      Close campaign
+                    </AppButton>
+                  )}
+                </div>
+              )}
+              {!draft && (
+                <CampaignApplications
+                  key={`${session.userId}:${session.accessToken}`}
+                  campaignId={campaign.campaign_id}
+                  session={session}
+                />
+              )}
+            </CampaignCard>
+          );
+        })}
+      </div>
+      <ConfirmDialog
+        open={pendingClose != null}
+        title="Close campaign"
+        description={describedClose
+          ? `Closing ${describedClose.name} removes it from public opportunities. The campaign record, applications, and deliverables are kept.`
+          : "Closing removes this campaign from public opportunities. The campaign record, applications, and deliverables are kept."}
+        confirmLabel={closing ? "Closing..." : "Close campaign"}
+        confirmDisabled={closing}
+        onClose={() => {
+          if (closing) return;
+          setPendingClose(null);
+          setCloseError("");
+        }}
+        onConfirm={() => void confirmClose()}
+      >
+        {closeError && (
+          <div className="mt-4">
+            <AppNotice tone="error" message={closeError} />
+          </div>
+        )}
+      </ConfirmDialog>
+    </>
   );
 }
 
@@ -87,7 +220,11 @@ export default function BusinessDashboard() {
   const ready = accountState === "ready" && session?.role === "business";
   const { selected, choose } = useSelectedBusiness(session?.userId ?? null, ids, session?.businessId ?? null, ready);
   const names = useBusinessNames(ready && ids.length > 1 ? ids : []);
-  const { load: campaignLoad, retry: retryCampaigns } = useBusinessCampaigns(ready ? session : null);
+  const {
+    load: campaignLoad,
+    retry: retryCampaigns,
+    applyConfirmedClose,
+  } = useBusinessCampaigns(ready ? session : null);
   const [counties, setCounties] = useState<County[]>([]);
   const ownBusiness = useOwnProfile(ready ? session : null, "business");
   const profile = useWorkspaceProfile(session, ready ? account : null, selected, ownBusiness);
@@ -175,6 +312,9 @@ export default function BusinessDashboard() {
       </div>
 
       <AccountCheck state={accountState} message={accountError} onRetry={retry} />
+      {ready && (
+        <BusinessApprovalNotice profile={ownBusiness} businessId={selected} />
+      )}
 
       {ready && ids.length === 0 && (
         <AppNotice
@@ -230,7 +370,13 @@ export default function BusinessDashboard() {
               <DashboardEmptyState title="No campaigns yet" message="Create a campaign from My Campaigns to start working with creators." />
             )}
             {campaignLoad.status === "ready" && campaigns.length > 0 && (
-              <CampaignGrid campaigns={campaigns.slice(0, 3)} counties={counties} session={session} />
+              <CampaignGrid
+                campaigns={campaigns.slice(0, 3)}
+                counties={counties}
+                session={session}
+                selectedBusinessId={selected}
+                onClosed={applyConfirmedClose}
+              />
             )}
           </section>
 
