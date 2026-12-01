@@ -72,9 +72,9 @@ import {
 import { useAdminData, type Resource } from "./useAdminData";
 
 const sections = {
-  overview: "Pending approvals, founding members, and campaigns.",
+  overview: "Pending approvals, the waitlist, and campaigns.",
   approvals: "Business and creator accounts waiting for a decision.",
-  "founding-members": "Founding member waitlist.",
+  "founding-members": "Manage creator and business waitlist applications.",
   campaigns: "Campaigns across CollabGarden.",
   accounts: "Pending, approved, and suspended accounts.",
 } as const;
@@ -86,7 +86,7 @@ type ListKind = "approvals" | "accounts" | "members" | "campaigns";
 const titles: Record<Section, string> = {
   overview: "Overview",
   approvals: "Pending approvals",
-  "founding-members": "Founding Members",
+  "founding-members": "Waitlist",
   campaigns: "Campaigns",
   accounts: "Accounts",
 };
@@ -119,7 +119,7 @@ function sessionFailure(error: unknown) {
 }
 
 function memberName(entry: WaitlistEntry) {
-  return entry.name || entry.owner_name || "Unnamed founding member";
+  return entry.name || entry.owner_name || "Unnamed waitlist application";
 }
 
 function memberDetails(entry: WaitlistEntry, counties: County[]) {
@@ -129,7 +129,7 @@ function memberDetails(entry: WaitlistEntry, counties: County[]) {
   ];
   if (entry.owner_name && entry.owner_name !== entry.name) lines.push(`Owner: ${entry.owner_name}`);
   if (entry.niche_or_category) lines.push(entry.niche_or_category);
-  if (entry.created_at) lines.push(`Added ${formatDate(entry.created_at)}`);
+  if (entry.created_at) lines.push(`Joined waitlist ${formatDate(entry.created_at)}`);
   if (entry.invited_at) lines.push(`Invited ${formatDate(entry.invited_at)}`);
   if (entry.activated_at) lines.push(`Activated ${formatDate(entry.activated_at)}`);
   if (entry.updated_at) lines.push(`Updated ${formatDate(entry.updated_at)}`);
@@ -156,18 +156,18 @@ function listEmpty(kind: ListKind, search: string, filtered: boolean) {
   if (search.trim()) {
     if (kind === "approvals") return { title: "No matching approvals", description: "No pending accounts match this search." };
     if (kind === "accounts") return { title: "No matching accounts", description: "No accounts match this search." };
-    if (kind === "members") return { title: "No matching founding members", description: "No founding members match this search." };
+    if (kind === "members") return { title: "No matching waitlist applications", description: "No waitlist applications match this search." };
     return { title: "No matching campaigns", description: "No campaigns match this search." };
   }
   if (filtered) {
     if (kind === "approvals") return { title: "No matching approvals", description: "No pending accounts match this filter." };
     if (kind === "accounts") return { title: "No matching accounts", description: "No accounts match this filter." };
-    if (kind === "members") return { title: "No matching founding members", description: "No founding members match this filter." };
+    if (kind === "members") return { title: "No matching waitlist applications", description: "No waitlist applications match this filter." };
     return { title: "No matching campaigns", description: "No campaigns match this filter." };
   }
   if (kind === "approvals") return { title: "No pending accounts", description: "Accounts with status pending will show up here." };
   if (kind === "accounts") return { title: "No accounts", description: "The administrator list is empty." };
-  if (kind === "members") return { title: "No founding members", description: "The waitlist is empty." };
+  if (kind === "members") return { title: "No waitlist applications", description: "The waitlist is empty." };
   return { title: "No campaigns", description: "The administrator list is empty." };
 }
 
@@ -494,7 +494,7 @@ export default function AdminDashboardPage() {
       { status: "invited", label: "Invite" },
       { status: "active", label: "Activate" },
       { status: "rejected", label: "Reject", variant: "destructive" },
-      { status: "waiting", label: "Return to waiting", variant: "secondary" },
+      { status: "waiting", label: "Return to waitlist", variant: "secondary" },
     ];
     return (
       <div className="flex flex-wrap gap-2">
@@ -578,7 +578,7 @@ export default function AdminDashboardPage() {
     : pending?.status === "rejected";
   const dialogTitle = pending?.kind === "account"
     ? pending.status === "suspended" ? "Suspend account" : "Approve account"
-    : "Update founding member";
+    : "Update waitlist application";
   const dialogDescription = pending?.kind === "account"
     ? `${pending.status === "suspended" ? "Suspend" : "Approve"} ${pending.account.name || "this account"}? Their status will become ${pending.status}.`
     : pending
@@ -726,33 +726,33 @@ export default function AdminDashboardPage() {
                 ) : (
                   <>
                     <AdminStatCard
-                      label="Founding members"
+                      label="Waitlist"
                       value={data.waitlist.status === "ready" ? data.waitlist.data.length : "-"}
-                      detail={data.waitlist.status === "ready" ? "Waitlist" : "Not available"}
+                      detail={data.waitlist.status === "ready" ? "All applications" : "Not available"}
                       icon={<Sparkles size={18} aria-hidden="true" />}
                     />
                     <AdminStatCard
                       label="Waiting"
                       value={waitlistCount("waiting")}
-                      detail={data.waitlist.status === "ready" ? "Founding members" : "Not available"}
+                      detail={data.waitlist.status === "ready" ? "Waitlist" : "Not available"}
                       icon={<Clock size={18} aria-hidden="true" />}
                     />
                     <AdminStatCard
                       label="Invited"
                       value={waitlistCount("invited")}
-                      detail={data.waitlist.status === "ready" ? "Founding members" : "Not available"}
+                      detail={data.waitlist.status === "ready" ? "Waitlist" : "Not available"}
                       icon={<Mail size={18} aria-hidden="true" />}
                     />
                     <AdminStatCard
                       label="Active"
                       value={waitlistCount("active")}
-                      detail={data.waitlist.status === "ready" ? "Founding members" : "Not available"}
+                      detail={data.waitlist.status === "ready" ? "Waitlist" : "Not available"}
                       icon={<BadgeCheck size={18} aria-hidden="true" />}
                     />
                     <AdminStatCard
                       label="Rejected"
                       value={waitlistCount("rejected")}
-                      detail={data.waitlist.status === "ready" ? "Founding members" : "Not available"}
+                      detail={data.waitlist.status === "ready" ? "Waitlist" : "Not available"}
                       icon={<Ban size={18} aria-hidden="true" />}
                     />
                   </>
@@ -799,12 +799,12 @@ export default function AdminDashboardPage() {
                 {data.waitlist.status === "ready" && (
                   <section className="space-y-3">
                     <div className="flex items-center justify-between gap-3">
-                      <h2 className="text-lg font-semibold">Founding members</h2>
+                      <h2 className="text-lg font-semibold">Waitlist</h2>
                       <Link className={textLink} to="/dashboard/admin/founding-members">View waitlist</Link>
                     </div>
                     {data.waitlist.data.length === 0 ? (
                       <AdminEmptyState
-                        title="No founding members"
+                        title="No waitlist applications"
                         description="The waitlist is empty."
                       />
                     ) : (
@@ -902,10 +902,10 @@ export default function AdminDashboardPage() {
                 </div>
               )}
               {data.waitlist.status === "ready" && (
-                <AppSearch label="Search founding members" value={query} onChange={setQuery} placeholder="Search name or email" />
+                <AppSearch label="Search waitlist" value={query} onChange={setQuery} placeholder="Search name or email" />
               )}
               <ResourceNotice message={data.waitlistRefreshError} />
-              {waitlistSource.status === "ready" && searchStatus(query, visibleMembers.length, "founding member", "founding members")}
+              {waitlistSource.status === "ready" && searchStatus(query, visibleMembers.length, "waitlist application", "waitlist applications")}
               <ResourceBody
                 status={waitlistSource.status}
                 message={waitlistSource.message}
@@ -1065,7 +1065,7 @@ export default function AdminDashboardPage() {
           {showData && section === "unknown" && (
             <AdminEmptyState
               title="This admin page is not available"
-              description="Choose Overview, Approvals, Accounts, Founding Members, or Campaigns."
+              description="Choose Overview, Approvals, Accounts, Waitlist, or Campaigns."
             />
           )}
         </div>
