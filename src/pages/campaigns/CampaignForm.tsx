@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import type { Campaign, CampaignInput, DeliverableRequirement, OfferType } from "../../api/campaigns";
-import { AppButton, AppInput, AppNotice, AppSelect, AppTextarea } from "../../components";
+import { AppButton, AppDateField, AppInput, AppNotice, AppSelect, AppTextarea } from "../../components";
 import type { PublishedRequirementsCheck } from "./publicationResult";
 
 const deliverableTypeOptions = [
@@ -507,20 +507,18 @@ function ScheduleFields({
 }) {
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-      <AppInput
+      <AppDateField
         label="Start date"
         name="starts-on"
-        type="date"
         value={values.startsOn}
         onChange={(startsOn) => onChange({ startsOn })}
         error={errors.startsOn}
         disabled={disabled}
         required
       />
-      <AppInput
+      <AppDateField
         label="End date"
         name="ends-on"
-        type="date"
         value={values.endsOn}
         onChange={(endsOn) => onChange({ endsOn })}
         error={errors.endsOn}

@@ -18,6 +18,7 @@ import {
   AdminStatusBadge,
   AppAvatar,
   AppButton,
+  AppDateField,
   AppInput,
   AppNotice,
   AppSearch,
@@ -175,6 +176,7 @@ const sampleDeliverables: DeliverableSummary[] = [
 // Preview only. These components do not call the backend or persist data.
 export default function ComponentGallery() {
   const [search, setSearch] = useState("");
+  const [optionalDate, setOptionalDate] = useState("");
   const [county, setCounty] = useState("");
   const [instagramSelected, setInstagramSelected] = useState(true);
   const [tiktokSelected, setTiktokSelected] = useState(false);
@@ -284,6 +286,12 @@ export default function ComponentGallery() {
             label="Description"
             placeholder="Enter a description"
             rows={3}
+          />
+          <AppDateField
+            label="Optional date"
+            value={optionalDate}
+            onChange={setOptionalDate}
+            helper="Type a date, pick one, or clear it"
           />
         </div>
         <div className={`${rowClass} mt-5`}>

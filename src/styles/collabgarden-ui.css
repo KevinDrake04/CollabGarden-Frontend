@@ -18,3 +18,26 @@
   outline: 2px solid var(--cg-primary-dark) !important;
   outline-offset: 2px !important;
 }
+
+/* HeroUI resolves accent mixes on :root, so the date field sets them again. */
+.cg-date-field {
+  --accent: var(--cg-primary);
+  --accent-foreground: #fff;
+  --accent-hover: color-mix(in oklab, var(--cg-primary) 88%, white);
+  --accent-soft: color-mix(in oklab, var(--cg-primary) 16%, transparent);
+  --accent-soft-foreground: var(--cg-primary-dark);
+  --accent-soft-hover: color-mix(in oklab, var(--cg-primary) 24%, transparent);
+  --focus: var(--cg-primary-dark);
+  --field-background: var(--cg-surface);
+  --field-foreground: var(--cg-text);
+  --field-placeholder: var(--cg-muted);
+  --overlay: var(--cg-surface);
+  --overlay-foreground: var(--cg-text);
+  --foreground: var(--cg-text);
+  --muted: var(--cg-muted);
+  --default: var(--cg-background);
+}
+
+.cg-date-field .calendar-year-picker__trigger[data-open="true"] .calendar-year-picker__trigger-indicator {
+  transform: rotate(180deg);
+}

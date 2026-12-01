@@ -22,6 +22,7 @@ import {
   AdminStatCard,
   AdminStatusBadge,
   AppButton,
+  AppDateField,
   AppNotice,
   AppSearch,
   AppSelect,
@@ -241,31 +242,6 @@ function ResourceBody({
   }
   if (isEmpty) return <AdminEmptyState title={emptyTitle} description={emptyDescription} />;
   return children;
-}
-
-function DateField({
-  label,
-  value,
-  onChange,
-  disabled,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <label className="flex flex-col gap-1.5 text-sm font-medium text-[var(--cg-text)]">
-      {label}
-      <input
-        type="date"
-        value={value}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
-        className="rounded-xl border border-[var(--cg-border)] bg-white px-3 py-2 text-sm font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary-dark)] disabled:opacity-60"
-      />
-    </label>
-  );
 }
 
 function MemberLink({ href }: { href: string }) {
@@ -971,8 +947,8 @@ export default function AdminDashboardPage() {
                     onChange={setCampaignCounty}
                     options={countyOptions}
                   />
-                  <DateField label="Starts after" value={startsAfter} onChange={setStartsAfter} />
-                  <DateField label="Ends before" value={endsBefore} onChange={setEndsBefore} />
+                  <AppDateField label="Starts after" value={startsAfter} onChange={setStartsAfter} />
+                  <AppDateField label="Ends before" value={endsBefore} onChange={setEndsBefore} />
                 </div>
               )}
               {data.campaigns.status === "ready" && (
