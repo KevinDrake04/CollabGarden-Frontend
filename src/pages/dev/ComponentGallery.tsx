@@ -18,11 +18,11 @@ import {
   AdminStatusBadge,
   AppAvatar,
   AppButton,
+  AppCountySelect,
   AppDateField,
   AppInput,
   AppNotice,
   AppSearch,
-  AppSelect,
   AppTextarea,
   CampaignCard,
   ConfirmDialog,
@@ -276,7 +276,7 @@ export default function ComponentGallery() {
             value={search}
             onChange={setSearch}
           />
-          <AppSelect
+          <AppCountySelect
             label="County"
             value={county}
             onChange={setCounty}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   AppButton,
+  AppCountySelect,
   AppInput,
   AppSelect,
   AppTextarea,
@@ -271,7 +272,7 @@ export function CreatorProfileForm({
           error={errors.niche}
           disabled={disabled}
         />
-        <AppSelect
+        <AppCountySelect
           label="County"
           name="county"
           value={draft.countyId}

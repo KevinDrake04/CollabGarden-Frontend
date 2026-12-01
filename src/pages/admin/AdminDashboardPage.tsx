@@ -22,6 +22,7 @@ import {
   AdminStatCard,
   AdminStatusBadge,
   AppButton,
+  AppCountySelect,
   AppDateField,
   AppNotice,
   AppSearch,
@@ -881,7 +882,7 @@ export default function AdminDashboardPage() {
                       { value: "rejected", label: "Rejected" },
                     ]}
                   />
-                  <AppSelect
+                  <AppCountySelect
                     label="County"
                     value={waitlistCounty}
                     onChange={setWaitlistCounty}
@@ -941,7 +942,7 @@ export default function AdminDashboardPage() {
                       { value: "closed", label: "Closed" },
                     ]}
                   />
-                  <AppSelect
+                  <AppCountySelect
                     label="County"
                     value={campaignCounty}
                     onChange={setCampaignCounty}

@@ -1,8 +1,8 @@
 import { type FormEvent, type ReactNode, useState } from "react";
 import {
+  AppCountySelect,
   AppInput,
   AppNotice,
-  AppSelect,
   CreatorSocialLinks,
   LegalConsent,
   legalConsentRequiredMessage,
@@ -96,7 +96,7 @@ export function ProfileCompletionForm({
         disabled={submitting}
         required
       />
-      <AppSelect
+      <AppCountySelect
         label="County"
         name="county"
         value={countyId}

@@ -19,7 +19,8 @@
   outline-offset: 2px !important;
 }
 
-/* HeroUI resolves accent mixes on :root, so the date field sets them again. */
+/* HeroUI resolves accent mixes on :root, so these fields set them again. */
+.cg-field,
 .cg-date-field {
   --accent: var(--cg-primary);
   --accent-foreground: #fff;
@@ -40,4 +41,57 @@
 
 .cg-date-field .calendar-year-picker__trigger[data-open="true"] .calendar-year-picker__trigger-indicator {
   transform: rotate(180deg);
+}
+
+.cg-field .autocomplete__value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cg-county-menu.autocomplete__popover {
+  width: min(var(--trigger-width), calc(100vw - 1rem));
+  max-width: min(var(--trigger-width), calc(100vw - 1rem));
+  border: 1px solid var(--cg-border);
+}
+
+.cg-county-menu [data-slot="search-field"] {
+  min-width: 0;
+}
+
+.cg-county-menu [data-slot="list-box"] {
+  max-height: min(16rem, calc(100dvh - 8rem));
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.cg-county-menu [data-slot="list-box-item"] {
+  min-height: 2.5rem;
+}
+
+.cg-county-menu [data-slot="list-box-item"][data-hovered="true"],
+.cg-county-menu [data-slot="list-box-item"][data-focused="true"] {
+  background: var(--cg-background);
+}
+
+.cg-county-menu [data-slot="list-box-item"][aria-selected="true"] {
+  background: var(--cg-background);
+  color: var(--cg-primary-dark);
+  font-weight: 600;
+}
+
+.cg-county-menu [data-slot="list-box-item"][aria-selected="true"] [data-slot="list-box-item-indicator"] {
+  color: var(--cg-primary-dark);
+}
+
+.cg-county-menu [data-slot="list-box-item"][data-focus-visible="true"] {
+  outline: none;
+  background: var(--cg-background);
+}
+
+.cg-county-menu [data-slot="empty-state"] {
+  padding: 1rem 0.75rem;
+  text-align: center;
+  color: var(--cg-muted);
 }
