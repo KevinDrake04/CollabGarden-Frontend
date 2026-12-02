@@ -26,6 +26,7 @@ import {
   useProfileCounties,
   type ProfileLoadStatus,
 } from "./ProfileChrome";
+import { ProfileAdminControls } from "./ProfileAdminControls";
 
 function safeHttpUrl(value: string | null | undefined) {
   const trimmed = value?.trim();
@@ -42,9 +43,11 @@ function safeHttpUrl(value: string | null | undefined) {
 function CreatorProfile({
   creator,
   counties,
+  routeId,
 }: {
   creator: Creator;
   counties: County[];
+  routeId: number;
 }) {
   const name = creator.display_name.trim() || "Unnamed creator";
   const niche = creator.niche?.trim() || "";
@@ -64,29 +67,39 @@ function CreatorProfile({
 
   return (
     <>
-      <ProfileHeader
-        eyebrow="Creator"
-        name={name}
-        imageUrl={creator.photo_url || undefined}
-        summary={niche}
-        emptySummary="No niche listed."
-      >
-        <div className="mt-4">
-          <div className="mb-2 text-sm text-[var(--cg-muted)]">County</div>
-          <CountyList
-            names={countyName ? [countyName] : []}
-            missingLabel={countyMissing}
+      <div className="space-y-3">
+        <ProfileHeader
+          eyebrow="Creator"
+          name={name}
+          imageUrl={creator.photo_url || undefined}
+          summary={niche}
+          emptySummary="No niche listed."
+        >
+          <div className="mt-4">
+            <div className="mb-2 text-sm text-[var(--cg-muted)]">County</div>
+            <CountyList
+              names={countyName ? [countyName] : []}
+              missingLabel={countyMissing}
+            />
+          </div>
+          <div className="mt-3 flex items-center gap-1.5 text-sm text-[var(--cg-muted)]">
+            <Users size={15} className="shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />
+            <span>Followers</span>
+            <span className="font-medium text-[var(--cg-text)]">
+              {followerRange || "Not listed"}
+            </span>
+          </div>
+          <CreatorProfileLinks links={creator.social_links} />
+        </ProfileHeader>
+        {creator.creator_id === routeId ? (
+          <ProfileAdminControls
+            key={`creator-${creator.creator_id}`}
+            accountType="creator"
+            accountId={creator.creator_id}
+            accountName={name}
           />
-        </div>
-        <div className="mt-3 flex items-center gap-1.5 text-sm text-[var(--cg-muted)]">
-          <Users size={15} className="shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />
-          <span>Followers</span>
-          <span className="font-medium text-[var(--cg-text)]">
-            {followerRange || "Not listed"}
-          </span>
-        </div>
-        <CreatorProfileLinks links={creator.social_links} />
-      </ProfileHeader>
+        ) : null}
+      </div>
 
       <ProfileDetails title="About" text={bio} emptyLabel="No bio yet." />
 
@@ -197,8 +210,8 @@ export default function CreatorProfilePage() {
       {refreshNote && status === "ready" && (
         <AppNotice tone="error" message={refreshNote} onClose={() => setRefreshNote("")} />
       )}
-      {status === "ready" && creator ? (
-        <CreatorProfile creator={creator} counties={counties} />
+      {status === "ready" && creator && routeId ? (
+        <CreatorProfile creator={creator} counties={counties} routeId={routeId} />
       ) : (
         <ProfileStatus
           status={status === "ready" ? "missing" : status}

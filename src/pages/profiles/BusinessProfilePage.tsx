@@ -30,6 +30,7 @@ import {
   useProfileCounties,
   type ProfileLoadStatus,
 } from "./ProfileChrome";
+import { ProfileAdminControls } from "./ProfileAdminControls";
 
 function offerLabel(value: string) {
   return value
@@ -43,9 +44,11 @@ function offerLabel(value: string) {
 function BusinessProfile({
   business,
   counties,
+  routeId,
 }: {
   business: Business;
   counties: County[];
+  routeId: number;
 }) {
   const name = business.name.trim() || "Unnamed business";
   const category = business.category?.trim() || "";
@@ -60,18 +63,28 @@ function BusinessProfile({
 
   return (
     <>
-      <ProfileHeader
-        eyebrow="Business"
-        name={name}
-        imageUrl={business.logo_url || undefined}
-        summary={category}
-        emptySummary="No category listed."
-      >
-        <div className="mt-4">
-          <div className="mb-2 text-sm text-[var(--cg-muted)]">Counties</div>
-          <CountyList names={countyNames} missingLabel={countyMissing} />
-        </div>
-      </ProfileHeader>
+      <div className="space-y-3">
+        <ProfileHeader
+          eyebrow="Business"
+          name={name}
+          imageUrl={business.logo_url || undefined}
+          summary={category}
+          emptySummary="No category listed."
+        >
+          <div className="mt-4">
+            <div className="mb-2 text-sm text-[var(--cg-muted)]">Counties</div>
+            <CountyList names={countyNames} missingLabel={countyMissing} />
+          </div>
+        </ProfileHeader>
+        {business.business_id === routeId ? (
+          <ProfileAdminControls
+            key={`business-${business.business_id}`}
+            accountType="business"
+            accountId={business.business_id}
+            accountName={name}
+          />
+        ) : null}
+      </div>
 
       <div className="grid gap-4 lg:grid-cols-5">
         <div className="lg:col-span-3">
@@ -237,7 +250,7 @@ export default function BusinessProfilePage() {
       )}
       {status === "ready" && business && routeId ? (
         <>
-          <BusinessProfile business={business} counties={counties} />
+          <BusinessProfile business={business} counties={counties} routeId={routeId} />
           <BusinessProfileOpportunities
             key={routeId}
             businessId={routeId}
