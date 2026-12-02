@@ -78,6 +78,7 @@ import {
   watchSession,
   type Session,
 } from "../auth/session";
+import { AdminMessages } from "./AdminMessages";
 import { useAdminData, type Resource } from "./useAdminData";
 
 const sections = {
@@ -86,6 +87,7 @@ const sections = {
   "founding-members": "Manage creator and business waitlist applications.",
   campaigns: "Campaigns across CollabGarden.",
   accounts: "Pending, approved, and suspended accounts.",
+  messages: "Messages submitted through Contact Us.",
 } as const;
 
 type Section = keyof typeof sections;
@@ -98,6 +100,7 @@ const titles: Record<Section, string> = {
   "founding-members": "Waitlist",
   campaigns: "Campaigns",
   accounts: "Accounts",
+  messages: "Messages",
 };
 
 const textLink = "rounded-sm text-sm font-semibold text-[var(--cg-primary-dark)] no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary-dark)]";
@@ -298,6 +301,7 @@ export default function AdminDashboardPage() {
   const [reviewNote, setReviewNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionNotice, setActionNotice] = useState<Notice | null>(null);
+  const [messagesReload, setMessagesReload] = useState(0);
   const mounted = useRef(true);
   const lock = useRef(false);
 
@@ -624,7 +628,10 @@ export default function AdminDashboardPage() {
             </div>
             <AppButton
               variant="secondary"
-              onPress={data.reload}
+              onPress={() => {
+                data.reload();
+                setMessagesReload((value) => value + 1);
+              }}
               isDisabled={!showData || preview != null || data.refreshing || allLoading}
             >
               {section === "campaigns" && <RotateCw aria-hidden="true" className="size-4!" />}
@@ -1071,10 +1078,17 @@ export default function AdminDashboardPage() {
             </>
           )}
 
+          {showData && section === "messages" && preview && (
+            <AppNotice tone="info" message="Contact messages are not part of this preview." />
+          )}
+          {showData && section === "messages" && adminSession && !preview && (
+            <AdminMessages token={adminSession.accessToken} reloadToken={messagesReload} />
+          )}
+
           {showData && section === "unknown" && (
             <AdminEmptyState
               title="This admin page is not available"
-              description="Choose Overview, Approvals, Accounts, Waitlist, or Campaigns."
+              description="Choose Overview, Approvals, Accounts, Waitlist, Campaigns, or Messages."
             />
           )}
         </div>

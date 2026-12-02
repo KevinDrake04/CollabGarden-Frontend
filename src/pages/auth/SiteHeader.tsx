@@ -74,6 +74,7 @@ function workspaceLinks(session: Session, businessId: number | null): NavItem[] 
     { label: "Accounts", to: "/dashboard/admin/accounts", end: true },
     { label: "Waitlist", to: "/dashboard/admin/founding-members", end: true },
     { label: "Campaigns", to: "/dashboard/admin/campaigns", end: true },
+    { label: "Messages", to: "/dashboard/admin/messages", end: true },
   ];
 }
 

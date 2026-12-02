@@ -26,6 +26,7 @@ import AdminDashboardPage from "./pages/admin/AdminDashboardPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import TermsPage from "./pages/legal/TermsPage";
 import PrivacyPage from "./pages/legal/PrivacyPage";
+import ContactPage from "./pages/contact/ContactPage";
 import { dashboardPath, readSession } from "./pages/auth/session";
 
 function SiteFrame({
@@ -50,7 +51,7 @@ function SiteFrame({
 
 function PublicLayout() {
   const { pathname } = useLocation();
-  const fullBleed = pathname === "/" || pathname === "/terms" || pathname === "/privacy";
+  const fullBleed = pathname === "/" || pathname === "/terms" || pathname === "/privacy" || pathname === "/contact";
 
   return (
     <SiteFrame
@@ -137,6 +138,7 @@ export default function App() {
         <Route path="signup" element={<SignupPage />} />
         <Route path="terms" element={<TermsPage />} />
         <Route path="privacy" element={<PrivacyPage />} />
+        <Route path="contact" element={<ContactPage />} />
         {/* Static routes such as /dashboard and /dev rank above this catch-all. */}
         <Route path="*" element={<NotFoundPage />} />
       </Route>

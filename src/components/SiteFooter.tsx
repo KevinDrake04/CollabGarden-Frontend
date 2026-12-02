@@ -25,6 +25,11 @@ export function SiteFooter() {
               </NavLink>
             </li>
             <li>
+              <NavLink to="/contact" className={({ isActive }) => footerLinkClass(isActive)}>
+                Contact Us
+              </NavLink>
+            </li>
+            <li>
               <a
                 href="https://www.instagram.com/collabgardennj"
                 className={linkClass}

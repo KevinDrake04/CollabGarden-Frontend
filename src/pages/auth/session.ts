@@ -125,6 +125,7 @@ function allowedPath(pathname: string, role: AccountRole) {
     || pathname === "/signup"
     || pathname === "/terms"
     || pathname === "/privacy"
+    || pathname === "/contact"
   ) {
     return true;
   }
@@ -147,7 +148,8 @@ function allowedPath(pathname: string, role: AccountRole) {
     || pathname === "/dashboard/admin/approvals"
     || pathname === "/dashboard/admin/accounts"
     || pathname === "/dashboard/admin/founding-members"
-    || pathname === "/dashboard/admin/campaigns";
+    || pathname === "/dashboard/admin/campaigns"
+    || pathname === "/dashboard/admin/messages";
 }
 
 function safeReturnPath(value: unknown) {
