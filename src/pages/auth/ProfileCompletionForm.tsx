@@ -27,6 +27,7 @@ export type CompletedProfile = {
   name: string;
   countyId: number | null;
   socialLinks: SignupSocialLink[];
+  agreed: boolean;
 };
 
 type ProfileCompletionFormProps = {
@@ -78,6 +79,7 @@ export function ProfileCompletionForm({
       name: trimmedName,
       countyId: selectedCounty?.county_id ?? null,
       socialLinks: isBusiness ? [] : links,
+      agreed,
     });
   }
 

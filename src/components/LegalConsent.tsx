@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { Check } from "lucide-react";
 
-// Retained for the upcoming backend agreement field.
+// Sent as legal_version after the agreement checkbox is checked.
 export const legalAgreementVersion = "2026-11-23";
 
 export const legalConsentRequiredMessage = "Please agree to continue";

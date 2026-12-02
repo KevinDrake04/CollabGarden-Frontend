@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 
+import { legalAgreementVersion } from "../components/LegalConsent";
 import type { SignupSocialLink } from "../utils/socialLinks";
 
 export type AccountRole = "business" | "creator" | "admin";
@@ -228,6 +229,7 @@ type SignupInput = {
   password: string;
   name: string;
   countyId?: number | null;
+  agreed: boolean;
 } & (
   | { role: "business" }
   | { role: "creator"; socialLinks: SignupSocialLink[] }
@@ -241,6 +243,9 @@ type SignupBody = {
   display_name?: string;
   county_id?: number;
   social_links?: SignupSocialLink[];
+  accept_terms?: true;
+  accept_privacy?: true;
+  legal_version?: typeof legalAgreementVersion;
 };
 
 export function signupRequestBody(input: SignupInput): SignupBody {
@@ -259,6 +264,12 @@ export function signupRequestBody(input: SignupInput): SignupBody {
 
   if (typeof input.countyId === "number" && Number.isInteger(input.countyId) && input.countyId > 0) {
     body.county_id = input.countyId;
+  }
+
+  if (input.agreed) {
+    body.accept_terms = true;
+    body.accept_privacy = true;
+    body.legal_version = legalAgreementVersion;
   }
 
   return body;
