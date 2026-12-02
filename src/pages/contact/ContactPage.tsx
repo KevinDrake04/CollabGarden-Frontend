@@ -21,24 +21,17 @@ function validEmail(value: string) {
 }
 
 function validate(input: { name: string; email: string; role: string; message: string }): FieldErrors {
-  return {
-    name: !input.name
-      ? "Enter your name."
-      : input.name.length > nameLimit
-        ? "Name must be 120 characters or fewer."
-        : /[\r\n]/.test(input.name)
-          ? "Name cannot contain line breaks."
-          : undefined,
-    email: !input.email || input.email.length > emailLimit || !validEmail(input.email)
-      ? "Enter a valid email address."
-      : undefined,
-    role: isContactRole(input.role) ? undefined : "Select your role.",
-    message: !input.message
-      ? "Enter a message."
-      : input.message.length > messageLimit
-        ? "Message must be 5,000 characters or fewer."
-        : undefined,
-  };
+  const errors: FieldErrors = {};
+  if (!input.name) errors.name = "Enter your name.";
+  else if (input.name.length > nameLimit) errors.name = "Name must be 120 characters or fewer.";
+  else if (/[\r\n]/.test(input.name)) errors.name = "Name cannot contain line breaks.";
+  if (!input.email || input.email.length > emailLimit || !validEmail(input.email)) {
+    errors.email = "Enter a valid email address.";
+  }
+  if (!isContactRole(input.role)) errors.role = "Select your role.";
+  if (!input.message) errors.message = "Enter a message.";
+  else if (input.message.length > messageLimit) errors.message = "Message must be 5,000 characters or fewer.";
+  return errors;
 }
 
 function publicError(error: unknown) {
@@ -142,6 +135,7 @@ export default function ContactPage() {
           </AppButton>
         ) : (
           <form noValidate onSubmit={onSubmit} aria-busy={sending} className="relative grid gap-4">
+            {/* Honeypot. People leave this blank. The API drops a submission that fills it in. */}
             <div aria-hidden="true" className="absolute -left-[10000px] h-px w-px overflow-hidden">
               <label>
                 Website

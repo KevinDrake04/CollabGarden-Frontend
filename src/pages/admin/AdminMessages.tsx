@@ -9,6 +9,7 @@ import {
   AppTextarea,
   ConfirmDialog,
   LoadingSkeleton,
+  adminStatusLabel,
 } from "../../components";
 import {
   ContactApiError,
@@ -26,11 +27,21 @@ import { expireSession } from "../auth/session";
 import { contactRoles } from "../contact/contact";
 
 const filters = ["new", "replied", "closed"] as const;
-const filterOptions = [
-  { value: "new", label: "New" },
-  { value: "replied", label: "Replied" },
-  { value: "closed", label: "Closed" },
-];
+const filterOptions = filters.map((value) => ({ value, label: adminStatusLabel(value) }));
+const emptyCopy = {
+  new: {
+    title: "No new messages",
+    description: "Messages submitted through Contact Us will appear here.",
+  },
+  replied: {
+    title: "No replied messages",
+    description: "Messages appear here after a reply email is sent.",
+  },
+  closed: {
+    title: "No closed messages",
+    description: "Messages you close will appear here.",
+  },
+} as const;
 const replyLimit = 5000;
 const savedNotSent = "The reply was saved, but the email could not be delivered";
 const emailLabel: Record<EmailDeliveryStatus, string> = {
@@ -46,6 +57,12 @@ function isFilter(value: string): value is ContactMessageStatus {
 function inboxError(error: unknown) {
   if (error instanceof ContactApiError && error.status !== 0 && error.message.trim()) return error.message;
   return "The contact inbox could not be reached.";
+}
+
+function sessionExpired(error: unknown) {
+  if (!(error instanceof ContactApiError) || error.status !== 401) return false;
+  expireSession();
+  return true;
 }
 
 function formatStamp(value: string) {
@@ -66,12 +83,18 @@ function emailClass(status: EmailDeliveryStatus) {
   return "text-[var(--cg-muted)]";
 }
 
+function EmailState({ status }: { status: EmailDeliveryStatus }) {
+  return <span className={emailClass(status)}>{emailLabel[status]}</span>;
+}
+
 export function AdminMessages({
   token,
   reloadToken,
+  onLoadingChange,
 }: {
   token: string;
   reloadToken: number;
+  onLoadingChange?: (loading: boolean) => void;
 }) {
   const [filter, setFilter] = useState<ContactMessageStatus>("new");
   const [attempt, setAttempt] = useState(0);
@@ -111,14 +134,16 @@ export function AdminMessages({
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted || isAbort(error)) return;
-        if (error instanceof ContactApiError && error.status === 401) {
-          expireSession();
-          return;
-        }
+        if (sessionExpired(error)) return;
         setListError(inboxError(error));
       });
     return () => controller.abort();
   }, [token, filter, attempt, reloadToken]);
+
+  const messagesLoading = messages === null && !listError;
+  useEffect(() => {
+    onLoadingChange?.(messagesLoading);
+  }, [messagesLoading, onLoadingChange]);
 
   function showMessage(message: ContactMessage) {
     setMessages((current) => current?.map((item) => (
@@ -139,10 +164,7 @@ export function AdminMessages({
       showMessage(detail.message);
     } catch (error) {
       if (!alive.current || isAbort(error) || openIdRef.current !== messageId) return;
-      if (error instanceof ContactApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
+      if (sessionExpired(error)) return;
       setRepliesError(inboxError(error));
     }
   }
@@ -199,24 +221,28 @@ export function AdminMessages({
     try {
       const reply = await replyToContactMessage(token, message.message_id, body);
       if (!alive.current) return;
-      const sameThread = openIdRef.current === message.message_id;
-      openIdRef.current = message.message_id;
-      setOpenId(message.message_id);
-      setReplies((current) => {
-        const history = sameThread && current ? current : [];
-        return history.some((item) => item.reply_id === reply.reply_id) ? history : [...history, reply];
-      });
-      if (reply.email_status === "sent" && message.status === "new") {
-        showMessage({ ...message, status: "replied" });
+      const movedToReplied = reply.email_status === "sent" && message.status === "new";
+      if (!movedToReplied || filter === "replied") {
+        const sameThread = openIdRef.current === message.message_id;
+        openIdRef.current = message.message_id;
+        setOpenId(message.message_id);
+        setReplies((current) => {
+          const history = sameThread && current ? current : [];
+          return history.some((item) => item.reply_id === reply.reply_id) ? history : [...history, reply];
+        });
+        if (movedToReplied) showMessage({ ...message, status: "replied" });
+      } else {
+        setMessages((current) => current?.filter((item) => item.message_id !== message.message_id) ?? current);
+        if (openIdRef.current === message.message_id) {
+          openIdRef.current = null;
+          setOpenId(null);
+        }
       }
       setReplyTarget(null);
       setReplyText("");
     } catch (error) {
       if (!alive.current) return;
-      if (error instanceof ContactApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
+      if (sessionExpired(error)) return;
       // The reply is already stored. The email was not sent, so this stays an error.
       if (error instanceof ContactApiError && error.status === 502) {
         setReplyTarget(null);
@@ -263,10 +289,7 @@ export function AdminMessages({
       setNotice({ tone: "success", message: "This message is closed." });
     } catch (error) {
       if (!alive.current) return;
-      if (error instanceof ContactApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
+      if (sessionExpired(error)) return;
       setDialogError(inboxError(error));
     } finally {
       sending.current = false;
@@ -274,11 +297,7 @@ export function AdminMessages({
     }
   }
 
-  const empty = filter === "replied"
-    ? { title: "No replied messages", description: "Messages appear here after a reply email is sent." }
-    : filter === "closed"
-      ? { title: "No closed messages", description: "Messages you close will appear here." }
-      : { title: "No new messages", description: "Messages submitted through Contact Us will appear here." };
+  const empty = emptyCopy[filter];
 
   return (
     <div className="space-y-4">
@@ -336,7 +355,7 @@ export function AdminMessages({
                   </div>
                   <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{message.message}</p>
                   <p className="text-sm text-[var(--cg-muted)]">
-                    Notification email: <span className={emailClass(message.email_status)}>{emailLabel[message.email_status]}</span>
+                    Notification email: <EmailState status={message.email_status} />
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <AppButton
@@ -349,15 +368,15 @@ export function AdminMessages({
                       {expanded ? "Hide replies" : "Show replies"}
                     </AppButton>
                     {message.status !== "closed" && (
-                      <AppButton variant="secondary" isDisabled={busy} onPress={() => openReply(message)}>
-                        <Mail size={16} aria-hidden="true" />
-                        Reply
-                      </AppButton>
-                    )}
-                    {message.status !== "closed" && (
-                      <AppButton variant="secondary" isDisabled={busy} onPress={() => openClose(message)}>
-                        Close
-                      </AppButton>
+                      <>
+                        <AppButton variant="secondary" isDisabled={busy} onPress={() => openReply(message)}>
+                          <Mail size={16} aria-hidden="true" />
+                          Reply
+                        </AppButton>
+                        <AppButton variant="secondary" isDisabled={busy} onPress={() => openClose(message)}>
+                          Close
+                        </AppButton>
+                      </>
                     )}
                   </div>
                   {expanded && (
@@ -384,7 +403,7 @@ export function AdminMessages({
                               <p className="mt-2 text-xs text-[var(--cg-muted)]">
                                 <time dateTime={reply.created_at}>{formatStamp(reply.created_at)}</time>
                                 {" · Email: "}
-                                <span className={emailClass(reply.email_status)}>{emailLabel[reply.email_status]}</span>
+                                <EmailState status={reply.email_status} />
                               </p>
                             </li>
                           ))}

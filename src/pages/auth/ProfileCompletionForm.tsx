@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import {
   AppCountySelect,
   AppInput,
@@ -7,7 +7,7 @@ import {
   LegalConsent,
   legalConsentRequiredMessage,
 } from "../../components";
-import type { County } from "../../api/directory";
+import { loadCounties, type County } from "../../api/directory";
 import type { SignupRole } from "./RoleSelectModal";
 import {
   requiredCreatorLinkError,
@@ -22,6 +22,28 @@ export type ProfileDraft = {
 };
 
 export type CountyOptions = County[] | "loading" | "error";
+
+export const emptyProfileDraft: ProfileDraft = {
+  name: "",
+  countyId: "",
+  links: [],
+  agreed: false,
+};
+
+export function useSignupCounties() {
+  const [counties, setCounties] = useState<CountyOptions>("loading");
+
+  useEffect(() => {
+    let active = true;
+    loadCounties().then(
+      (list) => { if (active) setCounties(list); },
+      () => { if (active) setCounties("error"); },
+    );
+    return () => { active = false; };
+  }, []);
+
+  return counties;
+}
 
 export type CompletedProfile = {
   name: string;

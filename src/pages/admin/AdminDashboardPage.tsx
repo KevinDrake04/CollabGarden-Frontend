@@ -302,6 +302,7 @@ export default function AdminDashboardPage() {
   const [busy, setBusy] = useState(false);
   const [actionNotice, setActionNotice] = useState<Notice | null>(null);
   const [messagesReload, setMessagesReload] = useState(0);
+  const [messagesLoading, setMessagesLoading] = useState(false);
   const mounted = useRef(true);
   const lock = useRef(false);
 
@@ -629,13 +630,20 @@ export default function AdminDashboardPage() {
             <AppButton
               variant="secondary"
               onPress={() => {
+                if (section === "messages") {
+                  setMessagesReload((value) => value + 1);
+                  return;
+                }
                 data.reload();
-                setMessagesReload((value) => value + 1);
               }}
-              isDisabled={!showData || preview != null || data.refreshing || allLoading}
+              isDisabled={
+                !showData
+                || preview != null
+                || (section === "messages" ? messagesLoading : data.refreshing || allLoading)
+              }
             >
               {section === "campaigns" && <RotateCw aria-hidden="true" className="size-4!" />}
-              {data.refreshing ? "Refreshing" : "Refresh"}
+              {(section === "messages" ? messagesLoading : data.refreshing) ? "Refreshing" : "Refresh"}
             </AppButton>
           </div>
 
@@ -1082,7 +1090,11 @@ export default function AdminDashboardPage() {
             <AppNotice tone="info" message="Contact messages are not part of this preview." />
           )}
           {showData && section === "messages" && adminSession && !preview && (
-            <AdminMessages token={adminSession.accessToken} reloadToken={messagesReload} />
+            <AdminMessages
+              token={adminSession.accessToken}
+              reloadToken={messagesReload}
+              onLoadingChange={setMessagesLoading}
+            />
           )}
 
           {showData && section === "unknown" && (

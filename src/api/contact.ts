@@ -1,10 +1,5 @@
 /// <reference types="vite/client" />
 
-// POST /api/v1/contact
-// GET  /api/v1/admin/messages?status=new|replied|closed
-// GET  /api/v1/admin/messages/{message_id}
-// POST /api/v1/admin/messages/{message_id}/replies
-// POST /api/v1/admin/messages/{message_id}/close
 // A reply that was saved but not emailed is HTTP 502 with a string detail.
 
 export class ContactApiError extends Error {
@@ -77,27 +72,28 @@ function apiUrl() {
 }
 
 function errorFromBody(status: number, body: unknown) {
-  const fields: Partial<Record<ContactField, string>> = {};
   if (body && typeof body === "object" && "detail" in body) {
     const detail = (body as { detail: unknown }).detail;
     if (typeof detail === "string" && detail.trim()) {
       return new ContactApiError(status, detail.trim());
     }
     if (Array.isArray(detail)) {
-      const messages = detail.flatMap((item) => {
-        if (!item || typeof item !== "object" || !("msg" in item)) return [];
+      const fields: Partial<Record<ContactField, string>> = {};
+      const messages: string[] = [];
+      for (const item of detail) {
+        if (!item || typeof item !== "object" || !("msg" in item)) continue;
         const record = item as { msg: unknown; loc?: unknown };
-        if (typeof record.msg !== "string" || !record.msg.trim()) return [];
+        if (typeof record.msg !== "string") continue;
         const text = record.msg.replace(/^Value error,\s*/i, "").trim();
-        if (!text) return [];
+        if (!text) continue;
+        messages.push(text);
         const field = Array.isArray(record.loc)
           ? record.loc.find((part) => part !== "body" && part !== "query" && part !== "path")
           : undefined;
         if (typeof field === "string" && contactFields.has(field)) {
           fields[field as ContactField] = text;
         }
-        return [text];
-      });
+      }
       if (messages.length > 0) return new ContactApiError(status, messages.join(" "), fields);
     }
   }

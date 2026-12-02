@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { Eye, EyeOff } from "lucide-react";
 import { FieldError, InputGroup, Label, TextField } from "@heroui/react";
@@ -8,79 +8,23 @@ import {
   AppNotice,
 } from "../../components";
 import { signup } from "../../api/auth";
-import { loadCounties } from "../../api/directory";
+import { AuthFrame, authCardClass } from "./AuthFrame";
+import { GoogleSignInButton } from "./GoogleSignInButton";
 import {
   parseSignupRole,
-  RoleOptions,
+  RolePrompt,
   type SignupRole,
 } from "./RoleSelectModal";
 import {
+  emptyProfileDraft,
   ProfileCompletionForm,
+  useSignupCounties,
   type CompletedProfile,
-  type CountyOptions,
-  type ProfileDraft,
 } from "./ProfileCompletionForm";
 import { dashboardPath, watchSession, writeSession } from "./session";
 
 const manualLoginMessage =
   "Your account was created, but we couldn't sign you in automatically. Log in to continue.";
-
-const cardClass =
-  "rounded-2xl border border-[var(--cg-border)] bg-white p-6 shadow-sm md:p-8";
-
-function AuthFrame({ children }: { children: ReactNode }) {
-  return (
-    <div className="-mx-12 -mt-12 flex-1 bg-[#f8f8f0] max-[700px]:-mx-5 max-[700px]:-mt-8">
-      <div className="mx-auto grid w-full max-w-6xl items-center gap-8 px-4 py-10 md:grid-cols-2 md:gap-12 md:px-8 md:py-14">
-        <div className="hidden overflow-hidden rounded-2xl md:block">
-          <img
-            src="/images/cafe-collab.jpg"
-            alt="People meeting over coffee and a laptop in a cafe"
-            className="aspect-[4/5] w-full object-cover"
-          />
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function RolePrompt({
-  onContinue,
-}: {
-  onContinue: (role: SignupRole) => void;
-}) {
-  const [role, setRole] = useState<SignupRole | null>(null);
-
-  return (
-    <div className={cardClass}>
-      <h1 className="font-bold tracking-tight text-balance text-[var(--cg-primary-dark)]">
-        How would you like to join CollabGarden?
-      </h1>
-      <div className="mt-6">
-        <RoleOptions selected={role} onSelect={setRole} />
-      </div>
-      <AppButton
-        className="mt-6 w-full"
-        isDisabled={!role}
-        onPress={() => {
-          if (role) onContinue(role);
-        }}
-      >
-        Continue
-      </AppButton>
-      <p className="mt-4 text-center text-sm">
-        Already have an account?{" "}
-        <Link
-          to="/login"
-          className="font-semibold text-[var(--cg-primary-dark)] no-underline"
-        >
-          Log in
-        </Link>
-      </p>
-    </div>
-  );
-}
 
 function StepMarks({ step }: { step: 1 | 2 }) {
   return (
@@ -107,14 +51,9 @@ function SignupForm({ role }: { role: SignupRole }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [counties, setCounties] = useState<CountyOptions>("loading");
+  const counties = useSignupCounties();
   const [step, setStep] = useState<1 | 2>(1);
-  const [draft, setDraft] = useState<ProfileDraft>({
-    name: "",
-    countyId: "",
-    links: [],
-    agreed: false,
-  });
+  const [draft, setDraft] = useState(emptyProfileDraft);
   const [emailError, setEmailError] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [submitError, setSubmitError] = useState("");
@@ -129,13 +68,6 @@ function SignupForm({ role }: { role: SignupRole }) {
   useLayoutEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
-  }, []);
-
-  useEffect(() => {
-    loadCounties().then(
-      (list) => { if (mounted.current) setCounties(list); },
-      () => { if (mounted.current) setCounties("error"); },
-    );
   }, []);
 
   function onContinue(event: FormEvent<HTMLFormElement>) {
@@ -207,7 +139,7 @@ function SignupForm({ role }: { role: SignupRole }) {
 
   if (step === 2) {
     return (
-      <div className={cardClass}>
+      <div className={authCardClass}>
         <StepMarks step={2} />
         <h1 className="font-bold tracking-tight text-[var(--cg-primary-dark)]">
           {heading}
@@ -246,7 +178,7 @@ function SignupForm({ role }: { role: SignupRole }) {
   }
 
   return (
-    <form noValidate onSubmit={onContinue} className={cardClass}>
+    <form noValidate onSubmit={onContinue} className={authCardClass}>
       <StepMarks step={1} />
       <h1 className="font-bold tracking-tight text-[var(--cg-primary-dark)]">
         {heading}
@@ -345,34 +277,14 @@ function SignupForm({ role }: { role: SignupRole }) {
         Continue
       </AppButton>
 
-      <div className="mt-4 flex items-center gap-3 text-xs text-[var(--cg-muted)]">
-        <span className="h-px flex-1 bg-[var(--cg-border)]" />
-        or
-        <span className="h-px flex-1 bg-[var(--cg-border)]" />
-      </div>
-
-      <AppButton
-        type="button"
-        variant="secondary"
-        className="mt-4 w-full gap-2 border border-[var(--cg-border)] bg-white text-[var(--cg-primary-dark)]"
+      <GoogleSignInButton
+        returnTo="/signup"
         isDisabled={locked}
-        onPress={() => {
+        onComingSoon={() => {
           if (locked) return;
           setNotice("Continue with Google is coming soon.");
         }}
-      >
-        <img
-          src="/icons/social/google.svg"
-          alt=""
-          width={18}
-          height={18}
-          className="h-4 w-4 shrink-0"
-        />
-        Continue with Google
-        <span className="rounded-full bg-[var(--cg-background)] px-2 py-0.5 text-xs font-semibold text-[var(--cg-primary-dark)]">
-          Coming soon
-        </span>
-      </AppButton>
+      />
 
       <p className="mt-4 text-center text-sm">
         {completed ? (
@@ -407,11 +319,15 @@ export default function SignupPage() {
       {role ? (
         <SignupForm key={role} role={role} />
       ) : (
-        <RolePrompt
-          onContinue={(next) => {
-            setParams({ role: next });
-          }}
-        />
+        <RolePrompt onContinue={(next) => setParams({ role: next })}>
+          <GoogleSignInButton returnTo="/signup" />
+          <p className="mt-4 text-center text-sm">
+            Already have an account?{" "}
+            <Link to="/login" className="font-semibold text-[var(--cg-primary-dark)] no-underline">
+              Log in
+            </Link>
+          </p>
+        </RolePrompt>
       )}
     </AuthFrame>
   );
