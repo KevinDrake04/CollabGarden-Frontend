@@ -2,6 +2,7 @@ import { defineConfig, type Connect } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
+// The sign-in code is in the callback URL. Do not send that URL as a Referer.
 const callbackReferrerPolicy: Connect.NextHandleFunction = (_request, response, next) => {
   response.setHeader("Referrer-Policy", "no-referrer");
   next();
