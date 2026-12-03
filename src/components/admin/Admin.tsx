@@ -205,7 +205,11 @@ export function PendingAccountCard({
         <div className="flex min-w-0 flex-1 items-center gap-3">
           {showAvatar && (
             profileHref ? (
-              <Link to={profileHref} aria-label={`View ${name} profile`} className={`${profileLinkClass} shrink-0 rounded-full`}>
+              <Link
+                to={profileHref}
+                aria-label={`View ${name} profile`}
+                className={`${profileLinkClass} shrink-0 rounded-full transition-opacity hover:opacity-80`}
+              >
                 <AppAvatar name={name} imageUrl={imageUrl} decorative />
               </Link>
             ) : (
@@ -214,7 +218,10 @@ export function PendingAccountCard({
           )}
           <div className="min-w-0">
             {profileHref ? (
-              <Link to={profileHref} className={`${profileLinkClass} text-lg font-bold break-words hover:underline`}>
+              <Link
+                to={profileHref}
+                className={`${profileLinkClass} text-lg font-bold break-words hover:text-[var(--cg-primary-dark)] hover:underline`}
+              >
                 {name}
               </Link>
             ) : (

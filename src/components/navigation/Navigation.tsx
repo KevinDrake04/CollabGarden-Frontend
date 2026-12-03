@@ -166,7 +166,11 @@ export function PublicNavbar({
 
         <div className="hidden items-center justify-self-end gap-3 lg:flex">
           {identity && identityTo && (
-            <Link to={identityTo} className={`${focusClass} flex items-center gap-2 rounded-lg no-underline`} aria-label={`Account, ${identity}`}>
+            <Link
+              to={identityTo}
+              className={`${focusClass} flex items-center gap-2 rounded-lg no-underline hover:bg-[var(--cg-background)]`}
+              aria-label={`Account, ${identity}`}
+            >
               <AppAvatar name={identityName || identity} imageUrl={identityImage} size="sm" decorative />
               <div className="max-w-28 min-w-0 leading-tight xl:max-w-36">
                 {identityName && <div className="truncate text-sm font-semibold text-[var(--cg-text)]">{identityName}</div>}
@@ -197,7 +201,11 @@ export function PublicNavbar({
 
         <div className="flex shrink-0 items-center gap-2 lg:hidden">
           {identity && identityTo && (
-            <Link to={identityTo} className={`${focusClass} flex size-10 items-center justify-center rounded-lg`} aria-label={`Account, ${identity}`}>
+            <Link
+              to={identityTo}
+              className={`${focusClass} flex size-10 items-center justify-center rounded-lg hover:bg-[var(--cg-background)]`}
+              aria-label={`Account, ${identity}`}
+            >
               <AppAvatar name={identityName || identity} imageUrl={identityImage} size="sm" decorative />
             </Link>
           )}
@@ -222,7 +230,18 @@ export function PublicNavbar({
         >
           <PublicLinks links={links} onSelect={() => setOpen(false)} />
           <CountiesMenu variant="inline" onNavigate={() => setOpen(false)} />
-          {identity && (
+          {identity && identityTo && (
+            <Link
+              to={identityTo}
+              onClick={() => setOpen(false)}
+              className={`${focusClass} min-w-0 rounded-lg px-3 py-2 no-underline hover:bg-[var(--cg-background)]`}
+              aria-label={`Account, ${identity}`}
+            >
+              {identityName && <div className="break-words text-sm font-semibold text-[var(--cg-text)]">{identityName}</div>}
+              <div className="break-all text-sm text-[var(--cg-muted)]">{identity}</div>
+            </Link>
+          )}
+          {identity && !identityTo && (
             <div className="min-w-0 px-3 py-2">
               {identityName && <div className="break-words text-sm font-semibold text-[var(--cg-text)]">{identityName}</div>}
               <div className="break-all text-sm text-[var(--cg-muted)]">{identity}</div>
