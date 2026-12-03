@@ -126,7 +126,6 @@ const titles: Record<Section, string> = {
 
 const textLink = "rounded-sm text-sm font-semibold text-[var(--cg-primary-dark)] no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary-dark)]";
 const actionLink = "inline-flex min-h-9 items-center justify-center rounded-xl bg-[var(--cg-primary)] px-4 text-sm font-semibold text-white no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary-dark)]";
-const secondaryActionLink = "inline-flex min-h-9 items-center justify-center rounded-xl border border-[var(--cg-primary)] bg-white px-4 text-sm font-semibold text-[var(--cg-primary-dark)] no-underline hover:bg-[var(--cg-background)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary)]";
 
 type PendingChange =
   | { kind: "account"; account: AccountSummary; status: AccountStatus }
@@ -491,8 +490,7 @@ export default function AdminDashboardPage() {
     }
   }
 
-  function accountActions(account: AccountSummary, profilePath: string) {
-    const name = account.name || "Unnamed account";
+  function accountActions(account: AccountSummary) {
     return (
       <div className="flex flex-wrap gap-2">
         {account.status !== "approved" && (
@@ -514,9 +512,6 @@ export default function AdminDashboardPage() {
             Suspend
           </AppButton>
         )}
-        <Link to={profilePath} aria-label={`View profile for ${name}`} className={secondaryActionLink}>
-          View profile
-        </Link>
       </div>
     );
   }
@@ -557,7 +552,7 @@ export default function AdminDashboardPage() {
         status={account.status}
         profileHref={profilePath}
         imageUrl={accountImage(account, data.businesses)}
-        actions={accountActions(account, profilePath)}
+        actions={accountActions(account)}
       />
     );
   }

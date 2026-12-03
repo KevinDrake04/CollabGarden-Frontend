@@ -50,7 +50,6 @@ function workspaceLinks(session: Session, businessId: number | null): NavItem[] 
         isCurrent: onCreatorDirectory,
       },
       { label: "Collaborations", to: `/dashboard/business/review${query}`, end: true },
-      { label: "Account", to: `/dashboard/business/account${query}`, end: true },
     ];
   }
 
@@ -64,7 +63,6 @@ function workspaceLinks(session: Session, businessId: number | null): NavItem[] 
         isCurrent: onBusinessDirectory,
       },
       { label: "My Deliverables", to: "/dashboard/creator/deliverables", end: true },
-      { label: "Account", to: "/dashboard/creator/account", end: true },
     ];
   }
 
