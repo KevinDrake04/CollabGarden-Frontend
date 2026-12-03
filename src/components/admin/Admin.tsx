@@ -1,6 +1,8 @@
 import { type ReactNode } from "react";
+import { Link } from "react-router";
 import { Card, Chip } from "@heroui/react";
-import { ClipboardList } from "lucide-react";
+import { ArrowRight, ClipboardList } from "lucide-react";
+import { AppAvatar } from "../ui/Avatar";
 
 // Presentational administrator pieces. Pages pass in real or sample data.
 const cardClass = "rounded-2xl border border-[var(--cg-border)] bg-white p-5 text-[var(--cg-text)]";
@@ -57,30 +59,111 @@ export function AdminStatusBadge({ status }: { status: string }) {
   );
 }
 
+const profileLinkClass = "rounded-sm text-inherit no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary-dark)]";
+
+export function AdminStatGroup({
+  title,
+  busy = false,
+  columns,
+  children,
+}: {
+  title: string;
+  busy?: boolean;
+  columns?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Card className={`${cardClass} flex h-full flex-col shadow-sm`} aria-busy={busy || undefined}>
+      <h2 className="text-lg font-semibold">{title}</h2>
+      <div className={columns ? `mt-3 grid gap-2 ${columns}` : "mt-3 flex flex-col gap-2"}>
+        {children}
+      </div>
+    </Card>
+  );
+}
+
 export function AdminStatCard({
   label,
   value,
   detail,
   icon,
+  compact = false,
+  attention,
+  href,
+  className = "",
 }: {
   label: string;
   value: string | number;
   detail?: string;
   icon?: ReactNode;
+  compact?: boolean;
+  attention?: "pending" | "suspended" | "waiting";
+  href?: string;
+  className?: string;
 }) {
-  return (
-    <Card className={`${cardClass} flex flex-row items-center gap-3`}>
+  if (!compact) {
+    return (
+      <Card className={`${cardClass} flex flex-row items-center gap-3 ${className}`}>
+        {icon && (
+          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--cg-background)] text-[var(--cg-primary)]">
+            {icon}
+          </span>
+        )}
+        <div className="min-w-0">
+          <div className="text-sm text-[var(--cg-muted)]">{label}</div>
+          <div className="text-2xl font-bold">{value}</div>
+          {detail && <div className="text-xs text-[var(--cg-muted)]">{detail}</div>}
+        </div>
+      </Card>
+    );
+  }
+
+  const count = typeof value === "number" ? value : null;
+  const alert = Boolean(attention) && count != null && count > 0;
+  const tone = !alert
+    ? "text-[var(--cg-text)]"
+    : attention === "suspended"
+      ? "bg-[#f8e4e4] text-[#8d2f2f]"
+      : "bg-[#f6e4c4] text-[#6d4510]";
+  const hover = !href
+    ? ""
+    : !alert
+      ? "hover:bg-[var(--cg-background)]"
+      : attention === "suspended"
+        ? "hover:bg-[#f3d4d4]"
+        : "hover:bg-[#f3ddb6]";
+  const surface = `group flex h-full min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 ${tone} ${hover} ${className}`;
+  const body = (
+    <>
       {icon && (
-        <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--cg-background)] text-[var(--cg-primary)]">
+        <span className={`inline-flex size-8 shrink-0 items-center justify-center rounded-lg ${alert ? "bg-white/80" : "bg-[var(--cg-background)] text-[var(--cg-primary)]"}`}>
           {icon}
         </span>
       )}
       <div className="min-w-0">
-        <div className="text-sm text-[var(--cg-muted)]">{label}</div>
-        <div className="text-2xl font-bold">{value}</div>
-        {detail && <div className="text-xs text-[var(--cg-muted)]">{detail}</div>}
+        <div className={`font-bold tabular-nums leading-none ${alert && attention === "pending" ? "text-3xl" : "text-2xl"}`}>
+          {value}
+        </div>
+        <div className={`mt-1 text-sm font-medium ${href ? "group-hover:underline" : ""} ${alert ? "" : "text-[var(--cg-text)]"}`}>{label}</div>
+        {detail && <div className={`text-xs ${alert ? "opacity-80" : "text-[var(--cg-muted)]"}`}>{detail}</div>}
       </div>
-    </Card>
+      {alert && attention === "pending" && (
+        <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs font-semibold">
+          Review
+          <ArrowRight size={14} aria-hidden="true" />
+        </span>
+      )}
+    </>
+  );
+
+  if (!href) return <div className={surface}>{body}</div>;
+  return (
+    <Link
+      to={href}
+      className={`${surface} no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary-dark)]`}
+    >
+      {body}
+    </Link>
   );
 }
 
@@ -105,18 +188,40 @@ export function PendingAccountCard({
   detail,
   status,
   actions,
+  profileHref,
+  imageUrl,
 }: {
   name: string;
   detail: string;
   status: string;
   actions?: ReactNode;
+  profileHref?: string;
+  imageUrl?: string;
 }) {
+  const showAvatar = Boolean(profileHref || imageUrl);
   return (
     <Card className={`${cardClass} flex flex-col gap-3`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <strong className="text-lg">{name}</strong>
-          <div className="mt-1 text-sm text-[var(--cg-muted)]">{detail}</div>
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          {showAvatar && (
+            profileHref ? (
+              <Link to={profileHref} aria-label={`View ${name} profile`} className={`${profileLinkClass} shrink-0 rounded-full`}>
+                <AppAvatar name={name} imageUrl={imageUrl} decorative />
+              </Link>
+            ) : (
+              <AppAvatar name={name} imageUrl={imageUrl} decorative />
+            )
+          )}
+          <div className="min-w-0">
+            {profileHref ? (
+              <Link to={profileHref} className={`${profileLinkClass} text-lg font-bold break-words hover:underline`}>
+                {name}
+              </Link>
+            ) : (
+              <strong className="text-lg break-words">{name}</strong>
+            )}
+            <div className="mt-1 text-sm break-words text-[var(--cg-muted)]">{detail}</div>
+          </div>
         </div>
         <AdminStatusBadge status={status} />
       </div>

@@ -20,6 +20,7 @@ import {
   AdminCampaignRow,
   AdminEmptyState,
   AdminStatCard,
+  AdminStatGroup,
   AdminStatusBadge,
   AppButton,
   AppCountySelect,
@@ -37,6 +38,7 @@ import {
 } from "../../components";
 import { AuthError } from "../../api/auth";
 import type { County } from "../../api/directory";
+import { profileImageUrl } from "../../api/profileRequest";
 import {
   AdminApiError,
   setAccountStatus,
@@ -81,6 +83,25 @@ import {
 import { AdminMessages } from "./AdminMessages";
 import { useAdminData, type Resource } from "./useAdminData";
 
+function shownCount(status: Resource<unknown>["status"], count: number) {
+  return status === "ready" ? count : "-";
+}
+
+function shownDetail(status: Resource<unknown>["status"], detail: string) {
+  return status === "ready" ? detail : "Not available";
+}
+
+function accountProfilePath(account: AccountSummary) {
+  const section = account.account_type === "creator" ? "creators" : "businesses";
+  return `/${section}/${account.account_id}`;
+}
+
+function accountImage(account: AccountSummary, businesses: BusinessName[]) {
+  if (account.account_type !== "business") return undefined;
+  const logo = businesses.find((business) => business.business_id === account.account_id)?.logo_url;
+  return profileImageUrl(logo) ?? undefined;
+}
+
 const sections = {
   overview: "Pending approvals, the waitlist, and campaigns.",
   approvals: "Business and creator accounts waiting for a decision.",
@@ -105,6 +126,7 @@ const titles: Record<Section, string> = {
 
 const textLink = "rounded-sm text-sm font-semibold text-[var(--cg-primary-dark)] no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary-dark)]";
 const actionLink = "inline-flex min-h-9 items-center justify-center rounded-xl bg-[var(--cg-primary)] px-4 text-sm font-semibold text-white no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary-dark)]";
+const secondaryActionLink = "inline-flex min-h-9 items-center justify-center rounded-xl border border-[var(--cg-primary)] bg-white px-4 text-sm font-semibold text-[var(--cg-primary-dark)] no-underline hover:bg-[var(--cg-background)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary)]";
 
 type PendingChange =
   | { kind: "account"; account: AccountSummary; status: AccountStatus }
@@ -469,7 +491,8 @@ export default function AdminDashboardPage() {
     }
   }
 
-  function accountActions(account: AccountSummary) {
+  function accountActions(account: AccountSummary, profilePath: string) {
+    const name = account.name || "Unnamed account";
     return (
       <div className="flex flex-wrap gap-2">
         {account.status !== "approved" && (
@@ -491,6 +514,9 @@ export default function AdminDashboardPage() {
             Suspend
           </AppButton>
         )}
+        <Link to={profilePath} aria-label={`View profile for ${name}`} className={secondaryActionLink}>
+          View profile
+        </Link>
       </div>
     );
   }
@@ -521,13 +547,17 @@ export default function AdminDashboardPage() {
   }
 
   function renderAccount(account: AccountSummary) {
+    const name = account.name || "Unnamed account";
+    const profilePath = accountProfilePath(account);
     return (
       <PendingAccountCard
         key={`${account.account_type}-${account.account_id}`}
-        name={account.name || "Unnamed account"}
+        name={name}
         detail={`${accountTypeLabel(account.account_type)} · Account ${account.account_id}`}
         status={account.status}
-        actions={accountActions(account)}
+        profileHref={profilePath}
+        imageUrl={accountImage(account, data.businesses)}
+        actions={accountActions(account, profilePath)}
       />
     );
   }
@@ -704,98 +734,115 @@ export default function AdminDashboardPage() {
               <ResourceNotice message={data.accountRefreshError} />
               <ResourceNotice message={data.waitlistRefreshError} />
               <ResourceNotice message={data.campaignRefreshError} />
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                {data.accounts.status === "loading" ? (
-                  <>
-                    <LoadingSkeleton />
-                    <LoadingSkeleton />
-                    <LoadingSkeleton />
-                  </>
-                ) : (
-                  <>
-                    <AdminStatCard
-                      label="Pending approvals"
-                      value={data.accounts.status === "ready" ? data.accounts.data.pending.length : "-"}
-                      detail={data.accounts.status === "ready" ? "Status pending" : "Not available"}
-                      icon={<ClipboardCheck size={18} aria-hidden="true" />}
-                    />
-                    <AdminStatCard
-                      label="Approved accounts"
-                      value={data.accounts.status === "ready" ? data.accounts.data.approved.length : "-"}
-                      detail={data.accounts.status === "ready" ? "Status approved" : "Not available"}
-                      icon={<BadgeCheck size={18} aria-hidden="true" />}
-                    />
-                    <AdminStatCard
-                      label="Suspended accounts"
-                      value={data.accounts.status === "ready" ? data.accounts.data.suspended.length : "-"}
-                      detail={data.accounts.status === "ready" ? "Status suspended" : "Not available"}
-                      icon={<Ban size={18} aria-hidden="true" />}
-                    />
-                  </>
-                )}
-                {data.waitlist.status === "loading" ? (
-                  <>
-                    <LoadingSkeleton />
-                    <LoadingSkeleton />
-                    <LoadingSkeleton />
-                    <LoadingSkeleton />
-                    <LoadingSkeleton />
-                  </>
-                ) : (
-                  <>
-                    <AdminStatCard
-                      label="Waitlist"
-                      value={data.waitlist.status === "ready" ? data.waitlist.data.length : "-"}
-                      detail={data.waitlist.status === "ready" ? "All applications" : "Not available"}
-                      icon={<Sparkles size={18} aria-hidden="true" />}
-                    />
-                    <AdminStatCard
-                      label="Waiting"
-                      value={waitlistCount("waiting")}
-                      detail={data.waitlist.status === "ready" ? "Waitlist" : "Not available"}
-                      icon={<Clock size={18} aria-hidden="true" />}
-                    />
-                    <AdminStatCard
-                      label="Invited"
-                      value={waitlistCount("invited")}
-                      detail={data.waitlist.status === "ready" ? "Waitlist" : "Not available"}
-                      icon={<Mail size={18} aria-hidden="true" />}
-                    />
-                    <AdminStatCard
-                      label="Active"
-                      value={waitlistCount("active")}
-                      detail={data.waitlist.status === "ready" ? "Waitlist" : "Not available"}
-                      icon={<BadgeCheck size={18} aria-hidden="true" />}
-                    />
-                    <AdminStatCard
-                      label="Rejected"
-                      value={waitlistCount("rejected")}
-                      detail={data.waitlist.status === "ready" ? "Waitlist" : "Not available"}
-                      icon={<Ban size={18} aria-hidden="true" />}
-                    />
-                  </>
-                )}
-                {data.campaigns.status === "loading" ? (
-                  <>
-                    <LoadingSkeleton />
-                    <LoadingSkeleton />
-                  </>
-                ) : (
-                  <>
-                    <AdminStatCard
-                      label="Open campaigns"
-                      value={data.campaigns.status === "ready" ? data.campaigns.data.filter((campaign) => campaign.status === "open").length : "-"}
-                      detail={data.campaigns.status === "ready" ? "Status open" : "Not available"}
-                      icon={<Megaphone size={18} aria-hidden="true" />}
-                    />
-                    <AdminStatCard
-                      label="All campaigns"
-                      value={data.campaigns.status === "ready" ? data.campaigns.data.length : "-"}
-                      detail={data.campaigns.status === "ready" ? "Administrator list" : "Not available"}
-                      icon={<LayoutDashboard size={18} aria-hidden="true" />}
-                    />
-                  </>
-                )}
+              <div className="grid gap-4 lg:grid-cols-2">
+                <AdminStatGroup title="Accounts" busy={data.accounts.status === "loading"}>
+                  {data.accounts.status === "loading" ? (
+                    <LoadingSkeleton lines={2} />
+                  ) : (
+                    <>
+                      <AdminStatCard
+                        compact
+                        attention="pending"
+                        href="/dashboard/admin/approvals"
+                        label="Pending approvals"
+                        value={shownCount(data.accounts.status, data.accounts.data.pending.length)}
+                        detail={shownDetail(data.accounts.status, "Status pending")}
+                        icon={<ClipboardCheck size={16} aria-hidden="true" />}
+                      />
+                      <AdminStatCard
+                        compact
+                        label="Approved accounts"
+                        value={shownCount(data.accounts.status, data.accounts.data.approved.length)}
+                        detail={shownDetail(data.accounts.status, "Status approved")}
+                        icon={<BadgeCheck size={16} aria-hidden="true" />}
+                      />
+                      <AdminStatCard
+                        compact
+                        attention="suspended"
+                        href="/dashboard/admin/accounts"
+                        label="Suspended accounts"
+                        value={shownCount(data.accounts.status, data.accounts.data.suspended.length)}
+                        detail={shownDetail(data.accounts.status, "Status suspended")}
+                        icon={<Ban size={16} aria-hidden="true" />}
+                      />
+                    </>
+                  )}
+                </AdminStatGroup>
+                <AdminStatGroup title="Campaigns" busy={data.campaigns.status === "loading"}>
+                  {data.campaigns.status === "loading" ? (
+                    <LoadingSkeleton lines={2} />
+                  ) : (
+                    <>
+                      <AdminStatCard
+                        compact
+                        label="Open campaigns"
+                        value={shownCount(data.campaigns.status, data.campaigns.data.filter((campaign) => campaign.status === "open").length)}
+                        detail={shownDetail(data.campaigns.status, "Status open")}
+                        icon={<Megaphone size={16} aria-hidden="true" />}
+                      />
+                      <AdminStatCard
+                        compact
+                        label="All campaigns"
+                        value={shownCount(data.campaigns.status, data.campaigns.data.length)}
+                        detail={shownDetail(data.campaigns.status, "Administrator list")}
+                        icon={<LayoutDashboard size={16} aria-hidden="true" />}
+                      />
+                    </>
+                  )}
+                </AdminStatGroup>
+                <div className="lg:col-span-2">
+                  <AdminStatGroup
+                    title="Waitlist"
+                    busy={data.waitlist.status === "loading"}
+                    columns="grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
+                  >
+                    {data.waitlist.status === "loading" ? (
+                      <div className="col-span-full">
+                        <LoadingSkeleton lines={2} />
+                      </div>
+                    ) : (
+                      <>
+                        <AdminStatCard
+                          compact
+                          label="Waitlist"
+                          value={shownCount(data.waitlist.status, data.waitlist.data.length)}
+                          detail={shownDetail(data.waitlist.status, "All applications")}
+                          icon={<Sparkles size={16} aria-hidden="true" />}
+                        />
+                        <AdminStatCard
+                          compact
+                          attention="waiting"
+                          href="/dashboard/admin/founding-members"
+                          label="Waiting"
+                          value={waitlistCount("waiting")}
+                          detail={shownDetail(data.waitlist.status, "Waitlist")}
+                          icon={<Clock size={16} aria-hidden="true" />}
+                        />
+                        <AdminStatCard
+                          compact
+                          label="Invited"
+                          value={waitlistCount("invited")}
+                          detail={shownDetail(data.waitlist.status, "Waitlist")}
+                          icon={<Mail size={16} aria-hidden="true" />}
+                        />
+                        <AdminStatCard
+                          compact
+                          label="Active"
+                          value={waitlistCount("active")}
+                          detail={shownDetail(data.waitlist.status, "Waitlist")}
+                          icon={<BadgeCheck size={16} aria-hidden="true" />}
+                        />
+                        <AdminStatCard
+                          compact
+                          label="Rejected"
+                          value={waitlistCount("rejected")}
+                          detail={shownDetail(data.waitlist.status, "Waitlist")}
+                          icon={<Ban size={16} aria-hidden="true" />}
+                        />
+                      </>
+                    )}
+                  </AdminStatGroup>
+                </div>
               </div>
               <div className="grid gap-4 lg:grid-cols-2">
                 {data.accounts.status === "ready" && (
