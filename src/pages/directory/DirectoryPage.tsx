@@ -16,23 +16,43 @@ import {
   profilePath,
   readDirectory,
   searchEntries,
+  type County,
   type DirectoryEntry,
   type DirectoryType,
 } from "../../api/directory";
+import type { Campaign } from "../../api/campaigns";
+import { countyNameKey } from "../../utils/countyNames";
 import { NJCountyMap } from "../../components/maps/NJCountyMap";
 import { NJ_COUNTY_NAMES, readCountyParams } from "../../components/maps/countyPaths";
+import { useLiveSession } from "../auth/session";
+import { CreatorApplicationFeedback, useCreatorApplications } from "../campaigns/CreatorApplications";
+import { OpportunityList, useOpportunities } from "../campaigns/OpportunityList";
+import { countyLabel } from "../dashboard/shared/campaignLabels";
 import CountyFilter from "./CountyFilter";
 
+type DiscoverKind = DirectoryType | "campaign";
+
+const discoverNames: Record<DiscoverKind, [string, string]> = {
+  business: ["business", "businesses"],
+  creator: ["creator", "creators"],
+  campaign: ["campaign", "campaigns"],
+};
+
 type Filters = {
-  type: DirectoryType;
+  type: DiscoverKind;
   counties: string[];
   query: string;
 };
 
+function readDiscoverKind(value: string | null): DiscoverKind {
+  if (value === "creator" || value === "campaign") return value;
+  return "business";
+}
+
 function readFilters(search: string): Filters {
   const params = new URLSearchParams(search);
   return {
-    type: params.get("type") === "creator" ? "creator" : "business",
+    type: readDiscoverKind(params.get("type")),
     counties: readCountyParams(params),
     query: params.get("q") ?? "",
   };
@@ -56,7 +76,7 @@ function writeCountyParams(params: URLSearchParams, counties: string[]) {
 // Business is the default tab, so its type stays out of the URL.
 function writeFilterParams(filters: Partial<Filters>, current: URLSearchParams) {
   const params = new URLSearchParams(current);
-  if (filters.type === "creator") params.set("type", "creator");
+  if (filters.type === "creator" || filters.type === "campaign") params.set("type", filters.type);
   if (filters.type === "business") params.delete("type");
   if (filters.query) params.set("q", filters.query);
   if (filters.query === "") params.delete("q");
@@ -77,6 +97,38 @@ function locationLabel(county: string) {
   const names = county.split(", ");
   if (names.length === 1) return `${names[0]} County, NJ`;
   return `${names.map((name) => `${name} County`).join(", ")}, NJ`;
+}
+
+// The open-campaign list includes county ids. Several selected counties are
+// applied here because that request accepts one county id at a time.
+function selectedCountyIds(names: string[], counties: County[]) {
+  const wanted = new Set(names.map((name) => countyNameKey(name)));
+  const ids = new Set<number>();
+  for (const county of counties) {
+    const key = countyNameKey(county.name);
+    if (!wanted.has(key) || !Number.isInteger(county.county_id)) continue;
+    ids.add(county.county_id);
+    wanted.delete(key);
+  }
+  return wanted.size === 0 ? ids : null;
+}
+
+function searchCampaigns(
+  campaigns: Campaign[],
+  query: string,
+  businesses: { business_id: number; name: string }[],
+  counties: County[],
+) {
+  const search = query.trim().toLowerCase();
+  if (!search) return campaigns;
+  const names = new Map(businesses.map((business) => [business.business_id, business.name]));
+  return campaigns.filter((campaign) => [
+    campaign.name,
+    campaign.description ?? "",
+    names.get(campaign.business_id) ?? "",
+    campaign.offer_type ?? "",
+    countyLabel(campaign.county_ids, counties),
+  ].some((value) => value.toLowerCase().includes(search)));
 }
 
 let didPrefetchOtherTab = false;
@@ -115,7 +167,7 @@ function DirectoryCard({ entry }: { entry: DirectoryEntry }) {
 }
 
 export default function DirectoryPage() {
-  const { search, hash, state, key: locationKey } = useLocation();
+  const { pathname, search, hash, state, key: locationKey } = useLocation();
   const navigate = useNavigate();
   const navigationType = useNavigationType();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -123,23 +175,30 @@ export default function DirectoryPage() {
   const filterState = focusHeading ? undefined : state;
   const filters = useMemo(() => readFilters(search), [search]);
   const { type, counties, query } = filters;
-  const resultKey = directoryCacheKey(type, counties);
+  const showingCampaigns = type === "campaign";
+  const directoryType = showingCampaigns ? null : type;
+  const resultKey = directoryType ? directoryCacheKey(directoryType, counties) : "";
+  const discoverFrom = `${pathname}${search}${hash}`;
   const [result, setResult] = useState(() => ({
     key: resultKey,
-    entries: readDirectory(type, counties)?.entries ?? null,
+    entries: directoryType ? readDirectory(directoryType, counties)?.entries ?? null : null,
     loadFailed: false,
   }));
   const [notice, setNotice] = useState("");
   const [retry, setRetry] = useState(0);
+  const session = useLiveSession();
+  const creator = showingCampaigns && session?.role === "creator" ? session : null;
+  const applications = useCreatorApplications(creator);
+  const { load: campaignLoad, countyStatus, retry: retryCampaigns } = useOpportunities(showingCampaigns);
   const handledRetry = useRef(retry);
   const wroteFilters = useRef(false);
   const replacingSearch = useRef(false);
 
   // Use the next type and county list before paint so previous results never flash.
-  if (result.key !== resultKey) {
+  if (directoryType && result.key !== resultKey) {
     setResult({
       key: resultKey,
-      entries: readDirectory(type, counties)?.entries ?? null,
+      entries: readDirectory(directoryType, counties)?.entries ?? null,
       loadFailed: false,
     });
   }
@@ -167,11 +226,16 @@ export default function DirectoryPage() {
 
   // Recheck freshness when URL filters change, keeping saved results during a refresh.
   useEffect(() => {
+    if (!directoryType) {
+      handledRetry.current = retry;
+      return;
+    }
+    const activeType = directoryType;
     const forceRefresh = handledRetry.current !== retry;
     handledRetry.current = retry;
-    if (counties.length === 0 && !query.trim()) prefetchOtherTab(type);
+    if (counties.length === 0 && !query.trim()) prefetchOtherTab(activeType);
 
-    const saved = readDirectory(type, counties);
+    const saved = readDirectory(activeType, counties);
     if (saved && isFresh(saved.savedAt) && !forceRefresh) {
       setResult((shown) => shown.key === resultKey && shown.entries !== saved.entries
         ? { key: resultKey, entries: saved.entries, loadFailed: false }
@@ -184,11 +248,11 @@ export default function DirectoryPage() {
       let entries: DirectoryEntry[] | null;
       let loadFailed = false;
       try {
-        entries = await loadDirectory(type, counties, forceRefresh);
+        entries = await loadDirectory(activeType, counties, forceRefresh);
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") return;
         // A failed county lookup can invalidate the saved list before retry.
-        entries = readDirectory(type, counties)?.entries ?? null;
+        entries = readDirectory(activeType, counties)?.entries ?? null;
         loadFailed = true;
       }
 
@@ -202,7 +266,7 @@ export default function DirectoryPage() {
     return () => {
       current = false;
     };
-  }, [type, counties, query, resultKey, retry]);
+  }, [directoryType, counties, query, resultKey, retry]);
 
   function updateFilters(changes: Partial<Filters>, kind: "search" | "commit" = "commit") {
     const nextFilters = { ...filters, ...changes };
@@ -236,16 +300,41 @@ export default function DirectoryPage() {
   }
 
   const entries = searchEntries(result.entries ?? [], query);
-  const loading = result.entries === null && !result.loadFailed;
-  const error = result.entries === null && result.loadFailed;
   const hasSearch = Boolean(query.trim());
   const hasCounty = counties.length > 0;
   const hasFilters = hasSearch || hasCounty;
-  const countyHasNoListings = hasCounty && result.entries?.length === 0;
+  const loadedCampaigns = campaignLoad.status === "ready" ? campaignLoad : null;
+  const selectedIds = loadedCampaigns && hasCounty && countyStatus === "ready"
+    ? selectedCountyIds(counties, loadedCampaigns.counties)
+    : null;
+  const campaignFailed = showingCampaigns && campaignLoad.status === "error";
+  const countyFilterFailed = showingCampaigns && hasCounty && (
+    countyStatus === "error"
+    || (countyStatus === "ready" && loadedCampaigns !== null && selectedIds === null)
+  );
+  const loading = showingCampaigns
+    ? !campaignFailed && !countyFilterFailed && (loadedCampaigns === null || (hasCounty && countyStatus === "loading"))
+    : result.entries === null && !result.loadFailed;
+  const error = showingCampaigns
+    ? campaignFailed || countyFilterFailed
+    : result.entries === null && result.loadFailed;
+  const openCampaigns = loadedCampaigns
+    ? loadedCampaigns.campaigns.filter((campaign) => campaign.status === "open")
+    : [];
+  const campaignsInCounty = selectedIds
+    ? openCampaigns.filter((campaign) => campaign.county_ids.some((id) => selectedIds.has(id)))
+    : openCampaigns;
+  const visibleCampaigns = showingCampaigns && loadedCampaigns && !loading && !error
+    ? searchCampaigns(campaignsInCounty, query, loadedCampaigns.businesses, loadedCampaigns.counties)
+    : [];
+  const countyHasNoListings = showingCampaigns
+    ? !loading && !error && hasCounty && campaignsInCounty.length === 0
+    : hasCounty && result.entries?.length === 0;
+  const resultCount = showingCampaigns ? visibleCampaigns.length : entries.length;
   const place = emptyCountyPlace(filters.counties);
-  const itemName = filters.type === "business" ? "business" : "creator";
-  const pluralName = filters.type === "business" ? "businesses" : "creators";
-  const countLabel = entries.length === 1 ? itemName : pluralName;
+  const [itemName, pluralName] = discoverNames[type];
+  const countLabel = resultCount === 1 ? itemName : pluralName;
+  const noOpenCampaigns = openCampaigns.length === 0 && !hasSearch;
   const noResultsDescription = hasSearch && hasCounty
     ? `Nothing in ${place} matches this search.`
     : hasFilters
@@ -266,7 +355,7 @@ export default function DirectoryPage() {
           Explore CollabGarden
         </h1>
         <p className="mt-3 text-base">
-          Discover local businesses and creators across New Jersey.
+          Discover local businesses, creators, and open campaigns across New Jersey.
         </p>
       </div>
 
@@ -285,23 +374,27 @@ export default function DirectoryPage() {
 
       <div className="space-y-8 lg:col-start-1 lg:row-start-2">
       <div
-        className="inline-flex w-full gap-1 rounded-2xl border border-[var(--cg-border)] bg-white p-1 shadow-sm sm:w-auto"
+        className="flex w-full flex-wrap gap-1 rounded-2xl border border-[var(--cg-border)] bg-white p-1 shadow-sm sm:inline-flex sm:w-auto"
         role="group"
-        aria-label="Directory type"
+        aria-label="Discover type"
       >
-        {(["business", "creator"] as const).map((type) => (
+        {([
+          ["business", "Businesses"],
+          ["creator", "Creators"],
+          ["campaign", "Campaigns"],
+        ] as const).map(([option, label]) => (
           <button
-            key={type}
+            key={option}
             type="button"
-            aria-pressed={filters.type === type}
-            onClick={() => updateFilters({ type })}
-            className={`flex-1 rounded-xl px-5 py-2.5 text-sm font-semibold transition-colors sm:flex-none ${
-              filters.type === type
+            aria-pressed={filters.type === option}
+            onClick={() => updateFilters({ type: option })}
+            className={`min-w-0 flex-1 rounded-xl px-3 py-2.5 text-sm font-semibold whitespace-nowrap transition-colors sm:flex-none sm:px-5 ${
+              filters.type === option
                 ? "bg-[var(--cg-primary)] text-white"
                 : "text-[var(--cg-muted)] hover:bg-[var(--cg-background)] hover:text-[var(--cg-primary-dark)]"
             }`}
           >
-            {type === "business" ? "Businesses" : "Creators"}
+            {label}
           </button>
         ))}
       </div>
@@ -309,8 +402,8 @@ export default function DirectoryPage() {
       <div className="rounded-2xl border border-[var(--cg-border)] bg-white p-4 shadow-sm md:p-5">
         <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-2">
           <AppSearch
-            label="Search directory"
-            placeholder="Search name or category"
+            label={showingCampaigns ? "Search campaigns" : "Search directory"}
+            placeholder={showingCampaigns ? "Search name or description" : "Search name or category"}
             value={filters.query}
             onChange={(query) => updateFilters({ query }, "search")}
           />
@@ -325,7 +418,7 @@ export default function DirectoryPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         {!loading && !error && !countyHasNoListings && (
           <p className="text-sm font-medium" aria-live="polite">
-            {entries.length} {countLabel} found
+            {resultCount} {countLabel} found
           </p>
         )}
         <div className="flex flex-wrap gap-2">
@@ -338,28 +431,83 @@ export default function DirectoryPage() {
       </div>
 
       {notice && <AppNotice message={notice} onClose={() => setNotice("")} />}
-      {result.entries && result.loadFailed && (
+      {!showingCampaigns && result.entries && result.loadFailed && (
         <AppNotice
           tone="error"
           message="Couldn't refresh the directory. Showing the last results."
           onClose={() => setResult((shown) => ({ ...shown, loadFailed: false }))}
         />
       )}
+      {showingCampaigns && creator && <CreatorApplicationFeedback applications={applications} />}
 
       {loading ? (
-        <div className="grid gap-4 lg:grid-cols-2" aria-label="Loading directory">
+        <div className="grid gap-4 lg:grid-cols-2" aria-label={showingCampaigns ? "Loading campaigns" : "Loading directory"}>
           <LoadingSkeleton />
           <LoadingSkeleton />
           <LoadingSkeleton />
         </div>
       ) : error ? (
         <div role="alert" className="space-y-3">
-          <AppNotice tone="error" message="Couldn't load the directory. Please try again." />
-          <AppButton variant="secondary" onPress={() => setRetry((value) => value + 1)}>
+          <AppNotice
+            tone="error"
+            message={campaignFailed
+              ? "Couldn't load campaigns. Please try again."
+              : showingCampaigns
+                ? "Couldn't load counties for this filter. Please try again."
+                : "Couldn't load the directory. Please try again."}
+          />
+          <AppButton
+            variant="secondary"
+            onPress={() => showingCampaigns ? retryCampaigns() : setRetry((value) => value + 1)}
+          >
             <RotateCw aria-hidden="true" className="size-4!" />
             Try again
           </AppButton>
         </div>
+      ) : showingCampaigns ? (
+        visibleCampaigns.length === 0 ? (
+          <EmptyState
+            title={noOpenCampaigns
+              ? "No open campaigns"
+              : countyHasNoListings
+                ? `No ${pluralName} in ${place} yet`
+                : "No results found"}
+            description={noOpenCampaigns
+              ? "Published campaigns will appear here. Drafts stay hidden."
+              : countyHasNoListings
+                ? `No open campaigns are listed for ${place}.`
+                : noResultsDescription}
+            action={noOpenCampaigns ? (
+              <Link
+                to={session?.role === "creator" ? "/dashboard/creator/opportunities" : "/campaigns/new"}
+                className="cg-focus inline-flex min-h-10 items-center justify-center rounded-xl bg-[var(--cg-primary)] px-4 py-2 text-sm font-semibold text-white no-underline"
+              >
+                {session?.role === "creator" ? "My opportunities" : "Post a campaign"}
+              </Link>
+            ) : clearFiltersButton}
+          />
+        ) : (
+          <div className="space-y-4">
+            {!session && (
+              <Link
+                to="/login"
+                state={{ from: discoverFrom }}
+                className="inline-block text-sm font-semibold text-[var(--cg-primary-dark)]"
+              >
+                Log in as a creator to apply
+              </Link>
+            )}
+            <OpportunityList
+              campaigns={visibleCampaigns}
+              businesses={loadedCampaigns?.businesses ?? []}
+              counties={loadedCampaigns?.counties ?? []}
+              session={creator}
+              applications={applications}
+              discoverFrom={discoverFrom}
+              publicList
+            />
+          </div>
+        )
       ) : entries.length === 0 ? (
         <EmptyState
           title={countyHasNoListings ? `No ${pluralName} in ${place} yet` : "No results found"}
