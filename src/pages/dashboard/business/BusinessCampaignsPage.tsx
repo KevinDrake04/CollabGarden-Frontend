@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { AppButton, AppNotice, DashboardEmptyState, LoadingSkeleton } from "../../../components";
 import { verifiedBusinessIds } from "../../../api/auth";
 import { type CampaignStatus } from "../../../api/campaigns";
@@ -25,6 +25,29 @@ const campaignTabs = [
   { id: "closed", label: "Closed", empty: "No closed campaigns." },
 ] as const satisfies readonly { id: CampaignStatus; label: string; empty: string }[];
 
+type CreatedCampaign = {
+  status: CampaignStatus;
+  success: string;
+  notice: string | null;
+};
+
+function createdCampaign(state: unknown): CreatedCampaign | null {
+  if (!state || typeof state !== "object" || !("campaignCreated" in state)) return null;
+  const value = state.campaignCreated;
+  if (!value || typeof value !== "object") return null;
+  const status = "status" in value ? value.status : null;
+  const success = "success" in value ? value.success : null;
+  const notice = "notice" in value ? value.notice : null;
+  if ((status !== "draft" && status !== "open" && status !== "closed") || typeof success !== "string" || !success.trim()) {
+    return null;
+  }
+  return {
+    status,
+    success,
+    notice: typeof notice === "string" && notice.trim() ? notice : null,
+  };
+}
+
 export default function BusinessCampaignsPage() {
   const { session, accountState, accountError, retry } = useWorkspaceSession();
   const ids = session?.role === "business" ? verifiedBusinessIds(session) : [];
@@ -36,8 +59,11 @@ export default function BusinessCampaignsPage() {
     retry: retryCampaigns,
     applyConfirmedClose,
   } = useBusinessCampaigns(ready ? session : null);
+  const location = useLocation();
   const ownBusiness = useOwnProfile(ready ? session : null, "business", true);
-  const [campaignTab, setCampaignTab] = useState<CampaignStatus>("open");
+  const created = createdCampaign(location.state);
+  const [campaignTab, setCampaignTab] = useState<CampaignStatus>(created?.status ?? "open");
+  const [creationNotice, setCreationNotice] = useState<CreatedCampaign | null>(created);
   const [counties, setCounties] = useState<County[]>([]);
   const hasBusinesses = ids.length > 0;
 
@@ -81,6 +107,24 @@ export default function BusinessCampaignsPage() {
       </div>
 
       <AccountCheck state={accountState} message={accountError} onRetry={retry} />
+      {creationNotice && (
+        <div className="space-y-3">
+          {creationNotice.success && (
+            <AppNotice
+              tone="success"
+              message={creationNotice.success}
+              onClose={() => setCreationNotice((current) => current?.notice ? { ...current, success: "" } : null)}
+            />
+          )}
+          {creationNotice.notice && (
+            <AppNotice
+              tone="info"
+              message={creationNotice.notice}
+              onClose={() => setCreationNotice((current) => current?.success ? { ...current, notice: null } : null)}
+            />
+          )}
+        </div>
+      )}
       {ready && (
         <BusinessApprovalNotice profile={ownBusiness} businessId={selected} />
       )}

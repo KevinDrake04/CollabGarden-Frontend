@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { AppButton, AppNotice, AppSelect, LoadingSkeleton } from "../../components";
 import { AuthError, verifiedBusinessIds } from "../../api/auth";
 import {
@@ -11,10 +11,12 @@ import {
   refreshSession,
   sameSessionIdentity,
   useExpiredSessionRedirect,
+  useVerifiedAccount,
   watchSession,
   type Session,
 } from "../auth/session";
-import { readRememberedBusiness, rememberBusiness, useBusinessNames } from "../dashboard/shared/selectedBusiness";
+import { useOwnProfile } from "../auth/workspaceProfile";
+import { businessSearch, readRememberedBusiness, rememberBusiness, useBusinessNames } from "../dashboard/shared/selectedBusiness";
 import { getCounties, type County } from "../../api/directory";
 import {
   CampaignApiError,
@@ -88,6 +90,7 @@ export function nextBusinessSelection(
 type SavedEditorCampaign = SavedCampaign & { requirementsVerified: boolean };
 
 export default function NewCampaignPage() {
+  const navigate = useNavigate();
   useExpiredSessionRedirect();
   const [counties, setCounties] = useState<County[]>([]);
   const [loadStatus, setLoadStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -114,6 +117,8 @@ export default function NewCampaignPage() {
 
   const businessIds = session?.role === "business" ? verifiedBusinessIds(session) : [];
   const businessNames = useBusinessNames(businessIds);
+  const account = useVerifiedAccount(session?.role === "business" ? session : null);
+  const ownBusiness = useOwnProfile(session?.role === "business" ? session : null, "business");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -195,7 +200,13 @@ export default function NewCampaignPage() {
   useEffect(() => () => request.current?.abort(), []);
 
   function businessLabel(id: number) {
-    return businessNames.get(id) ?? `Business ${id}`;
+    const profileName = ownBusiness?.business_id === id ? ownBusiness.name.trim() : "";
+    if (profileName) return profileName;
+    const listedName = businessNames.get(id);
+    if (listedName) return listedName;
+    const accountName = account?.displayName?.trim() ?? "";
+    if (accountName && (id === account?.businessId || businessIds.length < 2)) return accountName;
+    return `Business ${id}`;
   }
 
   function remember(campaign: Campaign) {
@@ -255,6 +266,7 @@ export default function NewCampaignPage() {
     const started = readSession();
     let fresh: Session | null = null;
     let businessId: number | null = null;
+    let leaving = false;
 
     try {
       fresh = await refreshSession(controller.signal);
@@ -318,7 +330,17 @@ export default function NewCampaignPage() {
       }
       const feedback = await publicationFor(campaign, controller.signal);
       if (!saveStillCurrent(controller.signal, fresh, campaign.campaign_id)) return;
-      setPublication(feedback);
+      leaving = true;
+      navigate(`/dashboard/business/campaigns${businessSearch(campaign.business_id)}`, {
+        replace: true,
+        state: {
+          campaignCreated: {
+            status: campaign.status,
+            success: feedback.success,
+            notice: feedback.notice,
+          },
+        },
+      });
     } catch (error) {
       if (controller.signal.aborted || isAbort(error)) return;
       if (started && !isCurrentSession(started)) return;
@@ -337,7 +359,7 @@ export default function NewCampaignPage() {
       }
       setApiError(failureMessage(error));
     } finally {
-      if (request.current === controller) setSubmitting(null);
+      if (!leaving && request.current === controller) setSubmitting(null);
     }
   }
 

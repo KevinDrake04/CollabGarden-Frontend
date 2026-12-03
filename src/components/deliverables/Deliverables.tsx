@@ -139,8 +139,9 @@ function safeHref(url: string) {
 }
 
 function creatorLabel(deliverable: DeliverableSummary) {
+  const name = deliverable.creatorName?.trim();
+  if (name) return name;
   if (deliverable.creatorId == null) return "";
-  if (deliverable.creatorName) return `${deliverable.creatorName} (#${deliverable.creatorId})`;
   return `Creator #${deliverable.creatorId}`;
 }
 
@@ -185,17 +186,15 @@ export function DeliverableCard({
   children?: ReactNode;
 }) {
   const creator = creatorLabel(deliverable);
+  const title = deliverable.title.trim() || `Deliverable #${deliverable.id}`;
   const submitted = formatTimestamp(deliverable.submittedAt);
   const created = formatTimestamp(deliverable.createdAt);
   const updated = formatTimestamp(deliverable.updatedAt);
 
   return (
-    <Card role="article" aria-label={deliverable.title} className={`${cardClass} flex flex-col gap-3`}>
+    <Card role="article" aria-label={title} className={`${cardClass} flex flex-col gap-3`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="break-words text-lg font-semibold text-[var(--cg-text)]">{deliverable.title}</h3>
-          <p className="text-sm">Deliverable #{deliverable.id}</p>
-        </div>
+        <h3 className="break-words text-lg font-semibold text-[var(--cg-text)]">{title}</h3>
         <DeliverableStatusBadge status={deliverable.status} />
       </div>
 

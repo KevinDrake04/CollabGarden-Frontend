@@ -335,7 +335,7 @@ export default function BusinessDashboard() {
       <div className="flex max-w-2xl flex-col gap-5">
         <div>
           <h1 className={`break-words ${titleClass}`}>
-            {ready && knownName ? `Welcome back, ${knownName}` : "Welcome back"}
+            {ready && knownName ? `Welcome, ${knownName}` : "Welcome"}
           </h1>
           {profile?.description?.trim() && (
             <p className="mt-2 text-base text-[var(--cg-muted)]">{profile.description.trim()}</p>

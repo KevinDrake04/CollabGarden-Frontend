@@ -122,7 +122,7 @@ export default function CreatorDashboard() {
   return (
     <div className="flex flex-col gap-8">
       <div className="max-w-2xl">
-        <h1 className={`break-words ${titleClass}`}>{displayName ? `Welcome back, ${displayName}` : "Welcome back"}</h1>
+        <h1 className={`break-words ${titleClass}`}>{displayName ? `Welcome, ${displayName}` : "Welcome"}</h1>
         {profile?.description?.trim() && <p className="mt-2 text-base text-[var(--cg-muted)]">{profile.description.trim()}</p>}
       </div>
 

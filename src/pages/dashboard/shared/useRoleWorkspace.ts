@@ -11,7 +11,7 @@ import {
   type CollaborationWorkspace,
 } from "../../../api/collaborations";
 import { expireSession, isCurrentSession, readSessionExpired } from "../../auth/session";
-import { resolveCreatorId } from "../../auth/workspaceProfile";
+import { resolveCreatorId, useOwnProfile } from "../../auth/workspaceProfile";
 import { useVisibleRefresh } from "../../../utils/useVisibleRefresh";
 import { useBusinessCampaigns } from "../business/useBusinessCampaigns";
 import { useSelectedBusiness } from "./selectedBusiness";
@@ -53,6 +53,7 @@ export function useRoleWorkspace(expectedRole: "creator" | "business") {
   const load = result?.session === active && result.businessId === selected ? result.load : null;
   const hasBusiness = selected != null;
   const creatorId = account.account?.creatorId ?? null;
+  const ownCreator = useOwnProfile(active?.role === "creator" ? active : null, "creator");
 
   useEffect(() => {
     if (!business || !hasBusiness) return;
@@ -136,7 +137,7 @@ export function useRoleWorkspace(expectedRole: "creator" | "business") {
   else if (business && campaignLoad.status === "error") view = { kind: "error", message: campaignLoad.message };
   else if (load?.kind === "error") view = load;
   else if (load?.kind === "ready" || (business && !hasBusiness)) {
-    const ownName = account.account?.displayName;
+    const ownName = ownCreator?.display_name.trim() || account.account?.displayName;
     const creatorNames = names?.session === session ? names.items : {};
     view = {
       kind: "ready",

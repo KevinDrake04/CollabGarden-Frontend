@@ -456,19 +456,19 @@ function CreatorWorkspace({
           <h2 className={headingClass}>Campaigns ({available.length})</h2>
           {available.map((entry) => {
             const campaignStatus = campaignStatusChip(entry.campaign.status);
+            const campaignName = entry.campaign.name.trim() || `Campaign #${entry.campaign.campaign_id}`;
             return (
             <article
               key={entry.campaign.campaign_id}
               className="rounded-2xl border border-[var(--cg-border)] bg-white p-4"
             >
-              <h3 className="break-words font-semibold">{entry.campaign.name}</h3>
-              <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">
-                <span>Campaign #{entry.campaign.campaign_id}</span>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <h3 className="min-w-0 break-words font-semibold">{campaignName}</h3>
                 <Chip size="sm" variant="soft" color={campaignStatus.color}>
                   {campaignStatus.label}
                 </Chip>
-              </p>
-              {entry.campaign.description && <p className="text-sm">{entry.campaign.description}</p>}
+              </div>
+              {entry.campaign.description && <p className="mt-1 text-sm">{entry.campaign.description}</p>}
             </article>
             );
           })}

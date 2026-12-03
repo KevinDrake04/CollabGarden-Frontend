@@ -86,7 +86,7 @@ function CreatorProfile({
             <Users size={15} className="shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />
             <span>Followers</span>
             <span className="font-medium text-[var(--cg-text)]">
-              {followerRange || "Not listed"}
+              {followerRange || "Not specified"}
             </span>
           </div>
           <CreatorProfileLinks links={creator.social_links} />

@@ -162,7 +162,7 @@ export function CreatorProfileForm({
   }
 
   const followerOptions = [
-    { value: "none", label: "Not listed" },
+    { value: "none", label: "Not specified" },
     ...followerRanges.map((range) => ({ value: range, label: range })),
   ];
   if (profile.follower_range && !followerOptions.some(({ value }) => value === profile.follower_range)) {
