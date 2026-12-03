@@ -91,6 +91,7 @@ export type CampaignQuery = {
 export type BusinessName = {
   business_id: number;
   name: string;
+  logo_url: string | null;
 };
 
 function messageFromApiBody(status: number, body: unknown) {
@@ -325,7 +326,7 @@ export async function listBusinessNames(signal: AbortSignal): Promise<BusinessNa
     const id = integer(value.business_id);
     const name = text(value.name);
     if (id == null || name == null) return null;
-    return { business_id: id, name };
+    return { business_id: id, name, logo_url: optionalText(value.logo_url) };
   });
 }
 
