@@ -31,7 +31,7 @@ import {
   type Deliverable,
   type DeliverableWrite,
 } from "../../../api/collaborations";
-import { dashboardPath, isCurrentSession } from "../../auth/session";
+import { isCurrentSession, roleHome } from "../../auth/session";
 import { CategoryTabs } from "../shared/CategoryTabs";
 import { DeliverableFeedback } from "../shared/DeliverableFeedback";
 import { clearSessionIfUnauthorized, useRoleWorkspace } from "../shared/useRoleWorkspace";
@@ -119,8 +119,8 @@ export default function CreatorDeliverablesPage() {
             tone="info"
             message={`This page is for creator accounts. You are signed in as ${signedInAs(view.role)} account.`}
           />
-          <Link to={dashboardPath(view.role)} className={linkClass}>
-            Go to your dashboard
+          <Link to={roleHome(view.role)} className={linkClass}>
+            {view.role ? "Go to your dashboard" : "Finish setup"}
           </Link>
         </div>
       )}

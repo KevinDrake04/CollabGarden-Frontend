@@ -6,7 +6,7 @@ import {
   selectedBusinessId,
   businessSearch,
 } from "../dashboard/shared/selectedBusiness";
-import { refreshSession, useLiveSession, useVerifiedAccount, type Session } from "./session";
+import { isRoleProtectedPath, onboardingPath, refreshSession, useLiveSession, useVerifiedAccount, type Session } from "./session";
 import { useOwnProfile, useWorkspaceProfile } from "./workspaceProfile";
 import { RoleSelectModal } from "./RoleSelectModal";
 
@@ -40,6 +40,13 @@ const signedOutLinks: NavItem[] = [
 ];
 
 function workspaceLinks(session: Session, businessId: number | null): NavItem[] {
+  if (session.needsOnboarding) {
+    return [
+      { label: "Finish setup", to: onboardingPath, end: true },
+      ...signedOutLinks,
+    ];
+  }
+
   if (session.role === "business") {
     const query = businessSearch(businessId);
     return [
@@ -96,8 +103,7 @@ export function SiteHeader() {
   const accountPath = session?.role === "business" ? `/dashboard/business/account${businessSearch(businessId)}`
     : session?.role === "creator" ? "/dashboard/creator/account" : undefined;
   const [roleModalOpen, setRoleModalOpen] = useState(false);
-  const pageVerifiesAccount = pathname.startsWith("/dashboard/")
-    || pathname === "/campaigns/new" || /^\/campaigns\/\d+\/edit$/.test(pathname);
+  const pageVerifiesAccount = isRoleProtectedPath(pathname) || pathname === onboardingPath;
 
   useEffect(() => {
     if (pageVerifiesAccount) return;

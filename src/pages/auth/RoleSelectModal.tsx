@@ -100,15 +100,18 @@ export function RoleOptions({
 export function RolePrompt({
   onContinue,
   children,
+  note,
 }: {
   onContinue: (role: SignupRole) => void;
   children?: ReactNode;
+  note?: ReactNode;
 }) {
   const [role, setRole] = useState<SignupRole | null>(null);
 
   return (
     <div className={authCardClass}>
       <h1 className={authHeadingClass}>How would you like to join CollabGarden?</h1>
+      {note}
       <div className="mt-6">
         <RoleOptions selected={role} onSelect={setRole} />
       </div>

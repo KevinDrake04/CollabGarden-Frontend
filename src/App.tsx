@@ -28,7 +28,9 @@ import NotFoundPage from "./pages/NotFoundPage";
 import TermsPage from "./pages/legal/TermsPage";
 import PrivacyPage from "./pages/legal/PrivacyPage";
 import ContactPage from "./pages/contact/ContactPage";
-import { dashboardPath, readSession } from "./pages/auth/session";
+import { AccountGate } from "./pages/auth/AccountGate";
+import OnboardingPage from "./pages/auth/OnboardingPage";
+import { readSession, routeForSession } from "./pages/auth/session";
 
 function SiteFrame({
   className,
@@ -76,7 +78,7 @@ function SearchRedirect({ to }: { to: string }) {
 function DashboardRedirect() {
   const { search, hash } = useLocation();
   const session = readSession();
-  const to = session ? dashboardPath(session.role) : "/login";
+  const to = session ? routeForSession(session) : "/login";
   return <Navigate to={withLocation(to, search, hash)} replace />;
 }
 
@@ -109,6 +111,7 @@ function LegacyAppRedirect() {
 
 export default function App() {
   return (
+    <AccountGate>
     <Routes>
       <Route path="dashboard/admin" element={<AdminDashboardPage />} />
       <Route path="dashboard/admin/:section" element={<AdminDashboardPage />} />
@@ -124,6 +127,7 @@ export default function App() {
         <Route path="login" element={<LoginPage />} />
         <Route path="logout" element={<LogoutPage />} />
         <Route path="signup" element={<SignupPage />} />
+        <Route path="onboarding" element={<OnboardingPage />} />
         <Route path="auth/callback" element={<AuthCallbackPage />} />
         <Route path="terms" element={<TermsPage />} />
         <Route path="privacy" element={<PrivacyPage />} />
@@ -200,5 +204,6 @@ export default function App() {
       <Route path="components" element={<Navigate to="/dev/components" replace />} />
       <Route path="app/*" element={<LegacyAppRedirect />} />
     </Routes>
+    </AccountGate>
   );
 }

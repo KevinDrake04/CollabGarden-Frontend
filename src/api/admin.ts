@@ -12,6 +12,8 @@
 // There is no administrator statistics route. Campaign create and update
 // are not administrator routes and are not called here.
 
+import { reportIfOnboardingRequired } from "./onboardingRequired";
+
 export class AdminApiError extends Error {
   readonly status: number;
 
@@ -169,7 +171,9 @@ async function request(path: string, token: string | null, init: RequestInit = {
 
   const body = await readBody(response);
   if (!response.ok) {
-    throw new AdminApiError(response.status, messageFromApiBody(response.status, body));
+    const message = messageFromApiBody(response.status, body);
+    reportIfOnboardingRequired(response.status, message, token);
+    throw new AdminApiError(response.status, message);
   }
   return body;
 }

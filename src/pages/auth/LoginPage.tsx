@@ -8,8 +8,8 @@ import { AuthFrame, authCardClass, authHeadingClass, authLeadClass } from "./Aut
 import { GoogleSignInButton } from "./GoogleSignInButton";
 import {
   clearSession,
-  pathAfterLogin,
   readSessionExpired,
+  routeAfterLogin,
   takeSessionExpired,
   watchSession,
   writeSession,
@@ -67,7 +67,7 @@ export default function LoginPage() {
       const requested = location.state && typeof location.state === "object" && "from" in location.state
         ? location.state.from
         : null;
-      navigate(pathAfterLogin(requested, session.role), { replace: true });
+      navigate(routeAfterLogin(session, requested), { replace: true });
     } catch (error) {
       const fallback = "Login failed. Please try again.";
       setMessage(error instanceof AuthError || error instanceof Error ? error.message || fallback : fallback);

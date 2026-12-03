@@ -22,7 +22,7 @@ import {
   useSignupCounties,
   type CompletedProfile,
 } from "./ProfileCompletionForm";
-import { dashboardPath, watchSession, writeSession } from "./session";
+import { routeForSession, watchSession, writeSession } from "./session";
 
 const manualLoginMessage =
   "Your account was created, but we couldn't sign you in automatically. Log in to continue.";
@@ -162,7 +162,7 @@ function SignupForm({ role }: { role: SignupRole }) {
       }
     }
     if (session) {
-      navigate(dashboardPath(session.role), { replace: true });
+      navigate(routeForSession(session), { replace: true });
       return;
     }
     setStep(1);

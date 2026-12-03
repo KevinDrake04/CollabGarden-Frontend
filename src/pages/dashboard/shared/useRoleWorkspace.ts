@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { verifiedBusinessIds, type AccountRole, type Session } from "../../../api/auth";
+import { verifiedBusinessIds, type Session } from "../../../api/auth";
 import { CampaignApiError } from "../../../api/campaigns";
 import { ProfileRequestError } from "../../../api/profileRequest";
 import {
@@ -20,7 +20,7 @@ import { useWorkspaceSession } from "./workspaceSession";
 type RoleWorkspaceView =
   | { kind: "checking" }
   | { kind: "signed-out"; expired: boolean }
-  | { kind: "wrong-role"; role: AccountRole }
+  | { kind: "wrong-role"; role: Session["role"] }
   | { kind: "loading" }
   | { kind: "error"; message: string }
   | { kind: "ready"; workspace: CollaborationWorkspace };
