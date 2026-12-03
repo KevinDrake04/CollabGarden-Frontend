@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { BadgeCheck, ClipboardList, Sparkles } from "lucide-react";
 import {
@@ -21,6 +21,7 @@ import { CreatorApplicationFeedback, CreatorApplicationHistory, useCreatorApplic
 import { DeliverableOverview } from "../shared/DeliverableOverview";
 import { clearSessionIfUnauthorized } from "../shared/useRoleWorkspace";
 import { OpportunityList, useOpportunities } from "../../campaigns/OpportunityList";
+import { useVisibleRefresh } from "../../../utils/useVisibleRefresh";
 import {
   AccountCheck,
   textLinkClass,
@@ -42,38 +43,60 @@ export default function CreatorDashboard() {
   const { load: opportunities, retry: retryOpportunities } = useOpportunities(ready);
   const [deliverables, setDeliverables] = useState<DeliverableLoad>({ status: "idle" });
   const [deliverableAttempt, setDeliverableAttempt] = useState(0);
+  const deliverableGeneration = useRef(0);
+  const deliverableFlight = useRef<AbortController | null>(null);
   const creatorId = account?.creatorId ?? null;
   const applicationStatus = applications.load.status;
   const acceptedCampaigns = applicationStatus === "ready" ? [...new Set(applications.load.items
     .filter((item) => item.status === "accepted" && (creatorId == null || item.creator_id === creatorId))
     .map((item) => item.campaign_id))].sort().join(",") : "";
 
-  // Read the latest application details on load, without rescanning for a new pending application.
-  const readDeliverables = useEffectEvent(async (active: Session, id: number | null, signal: AbortSignal) => {
-    const items = applications.load.status === "ready" ? applications.load.items : null;
-    return loadCreatorCampaignDeliverables(active, await resolveCreatorId(active, id), signal, items);
-  });
+  async function readDeliverables(signal: AbortSignal, quiet: boolean, seen: number) {
+    if (!session) return;
+    if (!quiet) setDeliverables({ status: "loading" });
+    try {
+      const items = applications.load.status === "ready" ? applications.load.items : null;
+      const { access, incomplete } = await loadCreatorCampaignDeliverables(
+        session, await resolveCreatorId(session, creatorId), signal, items,
+      );
+      if (signal.aborted || seen !== deliverableGeneration.current || !isCurrentSession(session)) return;
+      setDeliverables({ status: "ready", session, access, incomplete });
+    } catch (error: unknown) {
+      if (signal.aborted || seen !== deliverableGeneration.current || !isCurrentSession(session)) return;
+      if (clearSessionIfUnauthorized(error, session)) return;
+      if (quiet) return;
+      setDeliverables({ status: "error", message: collaborationErrorMessage(error) });
+    }
+  }
 
   useEffect(() => {
     if (!ready || !session || applicationStatus === "loading") {
+      deliverableGeneration.current += 1;
+      deliverableFlight.current?.abort();
+      deliverableFlight.current = null;
       setDeliverables({ status: "idle" });
       return;
     }
     const controller = new AbortController();
-    setDeliverables({ status: "loading" });
-    readDeliverables(session, creatorId, controller.signal)
-      .then(({ access, incomplete }) => {
-        if (!controller.signal.aborted && isCurrentSession(session)) {
-          setDeliverables({ status: "ready", session, access, incomplete });
-        }
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted || !isCurrentSession(session)) return;
-        if (clearSessionIfUnauthorized(error, session)) return;
-        setDeliverables({ status: "error", message: collaborationErrorMessage(error) });
-      });
+    deliverableFlight.current?.abort();
+    deliverableFlight.current = controller;
+    const seen = ++deliverableGeneration.current;
+    const quiet = deliverables.status === "ready" && deliverables.session === session;
+    void readDeliverables(controller.signal, quiet, seen).finally(() => {
+      if (deliverableFlight.current === controller) deliverableFlight.current = null;
+    });
     return () => controller.abort();
   }, [ready, session, creatorId, applicationStatus, acceptedCampaigns, deliverableAttempt]);
+
+  useVisibleRefresh((signal) => {
+    if (deliverableFlight.current && !deliverableFlight.current.signal.aborted) return;
+    const controller = new AbortController();
+    deliverableFlight.current = controller;
+    const seen = deliverableGeneration.current;
+    return readDeliverables(AbortSignal.any([signal, controller.signal]), true, seen).finally(() => {
+      if (deliverableFlight.current === controller) deliverableFlight.current = null;
+    });
+  }, ready && applicationStatus === "ready");
 
   if (!session || session.role !== "creator") {
     return (

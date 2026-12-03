@@ -36,7 +36,7 @@ export default function BusinessCampaignsPage() {
     retry: retryCampaigns,
     applyConfirmedClose,
   } = useBusinessCampaigns(ready ? session : null);
-  const ownBusiness = useOwnProfile(ready ? session : null, "business");
+  const ownBusiness = useOwnProfile(ready ? session : null, "business", true);
   const [campaignTab, setCampaignTab] = useState<CampaignStatus>("open");
   const [counties, setCounties] = useState<County[]>([]);
   const hasBusinesses = ids.length > 0;

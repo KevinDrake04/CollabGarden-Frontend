@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { verifiedBusinessIds, type AccountRole, type Session } from "../../../api/auth";
 import { CampaignApiError } from "../../../api/campaigns";
 import { ProfileRequestError } from "../../../api/profileRequest";
@@ -12,6 +12,7 @@ import {
 } from "../../../api/collaborations";
 import { expireSession, isCurrentSession, readSessionExpired } from "../../auth/session";
 import { resolveCreatorId } from "../../auth/workspaceProfile";
+import { useVisibleRefresh } from "../../../utils/useVisibleRefresh";
 import { useBusinessCampaigns } from "../business/useBusinessCampaigns";
 import { useSelectedBusiness } from "./selectedBusiness";
 import { useWorkspaceSession } from "./workspaceSession";
@@ -45,6 +46,8 @@ export function useRoleWorkspace(expectedRole: "creator" | "business") {
   const { load: campaignLoad, retry: retryCampaigns } = useBusinessCampaigns(business);
   const campaigns = campaignLoad.status === "ready" ? campaignLoad.campaigns : null;
   const [retry, setRetry] = useState(0);
+  const generation = useRef(0);
+  const flight = useRef<AbortController | null>(null);
   const [result, setResult] = useState<{ session: Session; businessId: number | null; load: WorkspaceLoad } | null>(null);
   const [names, setNames] = useState<{ session: Session; items: CollaborationWorkspace["creatorNames"] } | null>(null);
   const load = result?.session === active && result.businessId === selected ? result.load : null;
@@ -60,36 +63,65 @@ export function useRoleWorkspace(expectedRole: "creator" | "business") {
     return () => controller.abort();
   }, [business, hasBusiness]);
 
-  useEffect(() => {
+  async function loadWorkspace(signal: AbortSignal, seen: number) {
     if (!active || (active.role === "business" && (!campaigns || selected == null))) return;
-    const controller = new AbortController();
     const request = campaigns && active.role === "business"
-      ? loadCampaignDeliverables(campaigns.filter((campaign) => campaign.business_id === selected), active, controller.signal)
+      ? loadCampaignDeliverables(campaigns.filter((campaign) => campaign.business_id === selected), active, signal)
         .then((access) => ({ access }))
-      : resolveCreatorId(active, creatorId).then((id) => loadCreatorCampaignDeliverables(active, id, controller.signal));
-
-    request.then((data) => {
-      if (controller.signal.aborted || !isCurrentSession(active)) return;
+      : resolveCreatorId(active, creatorId).then((id) => loadCreatorCampaignDeliverables(active, id, signal));
+    try {
+      const data = await request;
+      if (signal.aborted || !isCurrentSession(active) || seen !== generation.current) return;
       setResult({ session: active, businessId: selected, load: { kind: "ready", ...data } });
-    }).catch((error: unknown) => {
-      if (controller.signal.aborted || !isCurrentSession(active) || clearSessionIfUnauthorized(error, active)) return;
-      setResult({
-        session: active, businessId: selected, load: { kind: "error", message: collaborationErrorMessage(error) },
-      });
+    } catch (error: unknown) {
+      if (signal.aborted || !isCurrentSession(active) || seen !== generation.current || clearSessionIfUnauthorized(error, active)) return;
+      setResult((current) => current?.session === active && current.businessId === selected && current.load.kind === "ready"
+        ? current
+        : { session: active, businessId: selected, load: { kind: "error", message: collaborationErrorMessage(error) } });
+    }
+  }
+
+  useEffect(() => {
+    if (!active || (active.role === "business" && (!campaigns || selected == null))) {
+      generation.current += 1;
+      flight.current?.abort();
+      flight.current = null;
+      return;
+    }
+    const controller = new AbortController();
+    flight.current?.abort();
+    flight.current = controller;
+    const seen = ++generation.current;
+    void loadWorkspace(controller.signal, seen).finally(() => {
+      if (flight.current === controller) flight.current = null;
     });
     return () => controller.abort();
   }, [active, campaigns, selected, retry, creatorId]);
+
+  useVisibleRefresh((signal) => {
+    if (flight.current && !flight.current.signal.aborted) return;
+    const controller = new AbortController();
+    flight.current = controller;
+    const seen = generation.current;
+    return loadWorkspace(AbortSignal.any([signal, controller.signal]), seen).finally(() => {
+      if (flight.current === controller) flight.current = null;
+    });
+  }, active != null && (active.role === "creator" || (campaigns != null && selected != null)));
 
   function updateAccess(
     update: (access: CollaborationWorkspace["access"]) => CollaborationWorkspace["access"],
   ) {
     if (!active || !isCurrentSession(active)) return;
+    generation.current += 1;
+    flight.current?.abort();
     setResult((current) => current?.session === active && current.businessId === selected && current.load.kind === "ready"
       ? { ...current, load: { ...current.load, access: update(current.load.access) } }
       : current);
   }
 
   function reload() {
+    generation.current += 1;
+    flight.current?.abort();
     setResult(null);
     if (account.accountState === "error") account.retry();
     else if (business) retryCampaigns();

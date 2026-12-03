@@ -34,6 +34,7 @@ import { useBusinessCampaigns } from "./useBusinessCampaigns";
 import { DeliverableOverview } from "../shared/DeliverableOverview";
 import { countyLabel, dateLabel, requirementsLabel, statusLabel } from "../shared/campaignLabels";
 import { businessSearch, BusinessSwitcher, useBusinessNames, useSelectedBusiness } from "../shared/selectedBusiness";
+import { useVisibleRefresh } from "../../../utils/useVisibleRefresh";
 import {
   AccountCheck,
   titleClass,
@@ -233,10 +234,12 @@ export default function BusinessDashboard() {
     applyConfirmedClose,
   } = useBusinessCampaigns(ready ? session : null);
   const [counties, setCounties] = useState<County[]>([]);
-  const ownBusiness = useOwnProfile(ready ? session : null, "business");
+  const ownBusiness = useOwnProfile(ready ? session : null, "business", true);
   const profile = useWorkspaceProfile(session, ready ? account : null, selected, ownBusiness);
   const [deliverables, setDeliverables] = useState<DeliverableLoad>({ status: "idle" });
   const [deliverableAttempt, setDeliverableAttempt] = useState(0);
+  const deliverableGeneration = useRef(0);
+  const deliverableFlight = useRef<AbortController | null>(null);
   const selectedCampaigns = useMemo(() => campaignLoad.status === "ready"
     ? campaignLoad.campaigns.filter((campaign) => campaign.business_id === selected)
     : null, [campaignLoad, selected]);
@@ -250,30 +253,55 @@ export default function BusinessDashboard() {
     return () => controller.abort();
   }, [ready, hasBusinesses]);
 
+  async function readDeliverables(signal: AbortSignal, quiet: boolean, seen: number) {
+    if (!session || selected == null || !selectedCampaigns) return;
+    const businessId = selected;
+    const campaigns = selectedCampaigns;
+    if (!quiet) setDeliverables({ status: "loading" });
+    try {
+      const access = await loadCampaignDeliverables(campaigns, session, signal);
+      if (signal.aborted || seen !== deliverableGeneration.current || !isCurrentSession(session)) return;
+      setDeliverables({ status: "ready", session, businessId, access });
+    } catch (error: unknown) {
+      if (signal.aborted || seen !== deliverableGeneration.current || !isCurrentSession(session)) return;
+      if (error instanceof CollaborationApiError && error.status === 401) {
+        expireSession(session);
+        setDeliverables({ status: "idle" });
+        return;
+      }
+      if (quiet) return;
+      setDeliverables({ status: "error", message: collaborationErrorMessage(error) });
+    }
+  }
+
   useEffect(() => {
     if (!ready || !session || selected == null || !selectedCampaigns) {
+      deliverableGeneration.current += 1;
+      deliverableFlight.current?.abort();
+      deliverableFlight.current = null;
       setDeliverables({ status: "idle" });
       return;
     }
     const controller = new AbortController();
-    setDeliverables({ status: "loading" });
-    loadCampaignDeliverables(selectedCampaigns, session, controller.signal)
-      .then((access) => {
-        if (!controller.signal.aborted && isCurrentSession(session)) {
-          setDeliverables({ status: "ready", session, businessId: selected, access });
-        }
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted || !isCurrentSession(session)) return;
-        if (error instanceof CollaborationApiError && error.status === 401) {
-          expireSession(session);
-          setDeliverables({ status: "idle" });
-          return;
-        }
-        setDeliverables({ status: "error", message: collaborationErrorMessage(error) });
-      });
+    deliverableFlight.current?.abort();
+    deliverableFlight.current = controller;
+    const seen = ++deliverableGeneration.current;
+    const quiet = deliverables.status === "ready" && deliverables.session === session && deliverables.businessId === selected;
+    void readDeliverables(controller.signal, quiet, seen).finally(() => {
+      if (deliverableFlight.current === controller) deliverableFlight.current = null;
+    });
     return () => controller.abort();
   }, [ready, session, selected, selectedCampaigns, deliverableAttempt]);
+
+  useVisibleRefresh((signal) => {
+    if (deliverableFlight.current && !deliverableFlight.current.signal.aborted) return;
+    const controller = new AbortController();
+    deliverableFlight.current = controller;
+    const seen = deliverableGeneration.current;
+    return readDeliverables(AbortSignal.any([signal, controller.signal]), true, seen).finally(() => {
+      if (deliverableFlight.current === controller) deliverableFlight.current = null;
+    });
+  }, ready && selected != null && selectedCampaigns != null);
 
   if (!session || session.role !== "business") {
     return (

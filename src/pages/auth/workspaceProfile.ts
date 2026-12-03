@@ -5,7 +5,8 @@ import { getOwnBusinessProfile, type BusinessProfile } from "../../api/businessP
 import { getOwnCreatorProfile, type CreatorProfile } from "../../api/creatorProfile";
 import { isFresh, loadBusiness, loadCreator } from "../../api/directory";
 import { ProfileRequestError, profileImageUrl } from "../../api/profileRequest";
-import { isCurrentSession, sameSessionIdentity, watchSession, type Session } from "./session";
+import { expireSession, isCurrentSession, sameSessionIdentity, watchSession, type Session } from "./session";
+import { useVisibleRefresh } from "../../utils/useVisibleRefresh";
 
 type OwnProfiles = { creator: CreatorProfile; business: BusinessProfile };
 type ProfileRole = keyof OwnProfiles;
@@ -94,13 +95,20 @@ export function readCachedOwnProfile<Role extends ProfileRole>(session: Session 
   return scope && sameSessionIdentity(scope.session, session) ? scope.entries[role].value : undefined;
 }
 
-export function useOwnProfile<Role extends ProfileRole>(session: Session | null, role: Role) {
+export function useOwnProfile<Role extends ProfileRole>(session: Session | null, role: Role, refresh = false) {
   const { pathname } = useLocation();
   const profile = useSyncExternalStore(subscribe, () => readCachedOwnProfile(session, role));
 
   useEffect(() => {
     if (session) void loadOwnProfile(session, role).catch(() => {});
   }, [session, role, pathname]);
+
+  useVisibleRefresh(() => {
+    if (!session) return;
+    return loadOwnProfile(session, role, true).catch((error: unknown) => {
+      if (error instanceof ProfileRequestError && error.status === 401) expireSession(session);
+    });
+  }, refresh && session != null);
 
   return profile;
 }
