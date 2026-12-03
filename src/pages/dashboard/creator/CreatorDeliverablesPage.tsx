@@ -460,7 +460,7 @@ function CreatorWorkspace({
             return (
             <article
               key={entry.campaign.campaign_id}
-              className="rounded-2xl border border-[var(--cg-border)] bg-white p-4"
+              className="rounded-2xl border border-[var(--cg-border)] bg-white p-5"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <h3 className="min-w-0 break-words font-semibold">{campaignName}</h3>

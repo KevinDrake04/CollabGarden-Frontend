@@ -226,7 +226,7 @@ type CampaignFormProps = {
 };
 
 const cardClass = "scroll-mt-28 rounded-2xl border border-[var(--cg-border)] bg-white p-5 shadow-sm md:p-6";
-const headingClass = "text-lg font-semibold text-[var(--cg-primary-dark)]";
+const headingClass = "text-xl font-semibold text-[var(--cg-primary-dark)]";
 const errorClass = "text-xs text-[var(--cg-error)]";
 
 function CountyField({

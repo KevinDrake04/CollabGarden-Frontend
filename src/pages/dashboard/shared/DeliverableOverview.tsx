@@ -117,7 +117,7 @@ export function DeliverableOverview({
             return (
               <article
                 key={entry.campaign.campaign_id}
-                className="min-w-0 rounded-2xl border border-[var(--cg-border)] bg-white p-4 shadow-sm"
+                className="min-w-0 rounded-2xl border border-[var(--cg-border)] bg-white p-5 shadow-sm"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <h3 className="min-w-0 wrap-anywhere font-semibold text-[var(--cg-text)]">{entry.campaign.name}</h3>

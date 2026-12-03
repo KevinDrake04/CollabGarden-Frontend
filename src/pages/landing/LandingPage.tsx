@@ -13,7 +13,7 @@ import {
 } from "../../api/directory";
 
 const sectionClass = "mx-auto max-w-6xl px-4 py-12 md:px-8 md:py-16";
-const headingClass = "text-2xl font-bold text-[var(--cg-primary-dark)] md:text-3xl";
+const headingClass = "text-xl font-bold text-[var(--cg-primary-dark)] md:text-2xl";
 const actionClass =
   "inline-flex min-h-12 w-full items-center justify-center rounded-xl px-5 text-sm font-semibold no-underline sm:w-auto";
 

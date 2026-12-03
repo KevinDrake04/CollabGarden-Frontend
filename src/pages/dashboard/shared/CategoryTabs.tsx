@@ -39,7 +39,7 @@ export function CategoryTabs<Id extends string>({
               <Tabs.Tab id={category.id} key={category.id} className="w-auto shrink-0">
                 {category.label}{" "}
                 <span className={needsAttention
-                  ? "font-semibold text-[var(--cg-warning)] tabular-nums"
+                  ? "font-semibold text-[var(--cg-warning-fg)] tabular-nums"
                   : "tabular-nums"}>
                   ({category.count})
                 </span>

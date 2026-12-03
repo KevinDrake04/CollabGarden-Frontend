@@ -32,10 +32,8 @@ export function useProfileCounties(profileId: number | null, retry: number) {
 
 export function ProfilePage({ children }: { children: ReactNode }) {
   return (
-    <div className="-mx-12 -mt-12 flex-1 bg-[#f8f8f0] max-[700px]:-mx-5 max-[700px]:-mt-8">
-      <div className="mx-auto w-full min-w-0 max-w-6xl space-y-8 px-4 py-10 text-[var(--cg-text)] md:px-8 md:py-14">
-        {children}
-      </div>
+    <div className="mx-auto w-full min-w-0 max-w-6xl flex-1 space-y-8 px-4 py-10 text-[var(--cg-text)] md:px-8 md:py-14">
+      {children}
     </div>
   );
 }

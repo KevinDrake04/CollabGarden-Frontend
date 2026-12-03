@@ -347,11 +347,11 @@ export default function DirectoryPage() {
   );
 
   return (
-    <div className="-mx-12 -mt-12 flex-1 bg-[#f8f8f0] max-[700px]:-mx-5 max-[700px]:-mt-8">
+    <div className="flex-1">
     <div className="mx-auto w-full min-w-0 max-w-6xl px-4 py-10 text-[var(--cg-text)] md:px-8 md:py-14">
       <div className="flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
       <div className="max-w-2xl lg:col-start-1 lg:row-start-1">
-        <h1 ref={headingRef} tabIndex={-1} className="scroll-mt-24 font-bold tracking-tight text-[var(--cg-primary-dark)]">
+        <h1 ref={headingRef} tabIndex={-1} className="scroll-mt-24 text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">
           Explore CollabGarden
         </h1>
         <p className="mt-3 text-base">

@@ -141,7 +141,7 @@ function SignupForm({ role }: { role: SignupRole }) {
     return (
       <div className={authCardClass}>
         <StepMarks step={2} />
-        <h1 className="font-bold tracking-tight text-[var(--cg-primary-dark)]">
+        <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">
           {heading}
         </h1>
         <p className="mt-2 text-sm">{summary}</p>
@@ -180,7 +180,7 @@ function SignupForm({ role }: { role: SignupRole }) {
   return (
     <form noValidate onSubmit={onContinue} className={authCardClass}>
       <StepMarks step={1} />
-      <h1 className="font-bold tracking-tight text-[var(--cg-primary-dark)]">
+      <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">
         {heading}
       </h1>
       <p className="mt-2 text-sm">

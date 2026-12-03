@@ -57,7 +57,7 @@ export function ProfileHeader({
           <div className="text-xs font-semibold tracking-[0.16em] text-[var(--cg-primary)] uppercase">
             {eyebrow}
           </div>
-          <h1 className="mt-1 font-bold tracking-tight break-words text-[var(--cg-primary-dark)]">
+          <h1 className="mt-1 break-words text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">
             {name}
           </h1>
           <p className="mt-2 mb-0 text-sm">{summary || emptySummary}</p>

@@ -52,7 +52,7 @@ export function DeliverableStatusBadge({ status }: { status: string }) {
         size="sm"
         variant="soft"
         color={known ? statusColors[status as DeliverableStatus] : "default"}
-        className={status === "revision_requested" ? "bg-[#f6e4c4] text-[#6d4510]" : undefined}
+        className={status === "revision_requested" ? "bg-[var(--cg-warning-bg)] text-[var(--cg-warning-fg)]" : undefined}
       >
         {deliverableStatusLabel(status)}
       </Chip>

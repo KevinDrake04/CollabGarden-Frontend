@@ -14,11 +14,10 @@ export default function CampaignListPage() {
   const countLabel = campaigns.length === 1 ? "open campaign" : "open campaigns";
 
   return (
-    <div className="-mx-12 -mt-12 flex-1 bg-[#f8f8f0] max-[700px]:-mx-5 max-[700px]:-mt-8">
-      <div className="mx-auto w-full min-w-0 max-w-6xl space-y-8 px-4 py-10 text-[var(--cg-text)] md:px-8 md:py-14">
+    <div className="mx-auto w-full min-w-0 max-w-6xl flex-1 space-y-8 px-4 py-10 text-[var(--cg-text)] md:px-8 md:py-14">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="max-w-2xl">
-            <h1 className="font-bold tracking-tight text-[var(--cg-primary-dark)]">Campaigns</h1>
+            <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">Campaigns</h1>
             <p className="mt-3 text-base">
               Open collaboration offers from New Jersey businesses. Drafts are not shown.
             </p>
@@ -79,7 +78,6 @@ export default function CampaignListPage() {
             />
           </>
         )}
-      </div>
     </div>
   );
 }

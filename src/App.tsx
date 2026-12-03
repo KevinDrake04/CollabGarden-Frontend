@@ -32,33 +32,23 @@ import { dashboardPath, readSession } from "./pages/auth/session";
 
 function SiteFrame({
   className,
-  mainClassName,
   children,
 }: {
   className?: string;
-  mainClassName?: string;
   children: ReactNode;
 }) {
   return (
     <div className={["flex min-h-dvh flex-col", className].filter(Boolean).join(" ")}>
       <SiteHeader />
-      <main className={["flex flex-1 flex-col", mainClassName].filter(Boolean).join(" ")}>
-        {children}
-      </main>
+      <main className="flex min-w-0 flex-1 flex-col">{children}</main>
       <SiteFooter />
     </div>
   );
 }
 
 function PublicLayout() {
-  const { pathname } = useLocation();
-  const fullBleed = pathname === "/" || pathname === "/terms" || pathname === "/privacy" || pathname === "/contact";
-
   return (
-    <SiteFrame
-      className="bg-[#f8f8f0]"
-      mainClassName={fullBleed ? "landing-main" : undefined}
-    >
+    <SiteFrame className="bg-[var(--cg-public)]">
       <Outlet />
     </SiteFrame>
   );
@@ -66,10 +56,7 @@ function PublicLayout() {
 
 function DashboardShell() {
   return (
-    <SiteFrame
-      className="min-h-screen bg-[var(--cg-background)]"
-      mainClassName="landing-main"
-    >
+    <SiteFrame className="bg-[var(--cg-background)]">
       <div className="mx-auto w-full max-w-6xl px-4 py-8 md:px-8 md:py-10">
         <Outlet />
       </div>

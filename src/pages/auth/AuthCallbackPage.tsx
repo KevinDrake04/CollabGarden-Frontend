@@ -43,14 +43,14 @@ export default function AuthCallbackPage() {
       <div className={authCardClass}>
         {error ? (
           <>
-            <h1 className="font-bold text-[var(--cg-primary-dark)]">Google sign-in</h1>
+            <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">Google sign-in</h1>
             <div className="mt-4">
               <AppNotice tone="error" message={error.message} />
             </div>
             <AuthReturnLink to={error.returnTo} />
           </>
         ) : (
-          <h1 role="status">Signing in with Google...</h1>
+          <h1 role="status" className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">Signing in with Google...</h1>
         )}
       </div>
     </AuthFrame>

@@ -14,10 +14,8 @@ export function AuthReturnLink({ to }: { to: GoogleEntry }) {
 }
 
 export function AuthFrame({ children }: { children: ReactNode }) {
-  // Cancel the default page padding so this screen can use the landing page background.
   return (
-    <div className="-mx-12 -mt-12 flex-1 bg-[#f8f8f0] max-[700px]:-mx-5 max-[700px]:-mt-8">
-      <div className="mx-auto grid w-full max-w-6xl items-center gap-8 px-4 py-10 md:grid-cols-2 md:gap-12 md:px-8 md:py-14">
+    <div className="mx-auto grid w-full max-w-6xl flex-1 items-center gap-8 px-4 py-10 md:grid-cols-2 md:gap-12 md:px-8 md:py-14">
         <div className="hidden overflow-hidden rounded-2xl md:block">
           <img
             src="/images/cafe-collab.jpg"
@@ -26,7 +24,6 @@ export function AuthFrame({ children }: { children: ReactNode }) {
           />
         </div>
         {children}
-      </div>
     </div>
   );
 }

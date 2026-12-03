@@ -44,13 +44,7 @@ export function AppButton({
     <HeroButton
       {...props}
       variant={style.variant}
-      className={[
-        "focus-visible:outline-2! focus-visible:outline-offset-2! focus-visible:outline-solid! focus-visible:outline-[var(--cg-primary)]!",
-        style.className,
-        className,
-      ]
-        .filter(Boolean)
-        .join(" ")}
+      className={[style.className, className].filter(Boolean).join(" ")}
     />
   );
 }

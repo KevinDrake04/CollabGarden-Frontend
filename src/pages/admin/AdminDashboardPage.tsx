@@ -644,14 +644,14 @@ export default function AdminDashboardPage() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[#f8f8f0] text-[var(--cg-text)]">
+    <div className="flex min-h-dvh flex-col bg-[var(--cg-background)] text-[var(--cg-text)]">
       <SiteHeader />
 
       <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-8 md:py-8">
         <div role="main" className="min-w-0 space-y-5" aria-busy={showData && sectionBusy}>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)]">
+              <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">
                 {section === "unknown" ? "Admin" : titles[section]}
               </h1>
               <p className="mt-1 text-sm text-[var(--cg-muted)]">

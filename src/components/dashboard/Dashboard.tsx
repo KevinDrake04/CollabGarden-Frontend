@@ -94,7 +94,7 @@ const statusColor: Record<
   Pending: "warning",
   Completed: "success",
   Open: "accent",
-  Closed: "success",
+  Closed: "default",
 };
 
 export function campaignStatusChip(status: string | null) {
@@ -235,12 +235,12 @@ export function OpportunityCard({
   const businessClass = "flex w-fit max-w-full items-center gap-2.5 rounded-lg text-sm font-semibold text-[var(--cg-primary)]";
 
   return (
-    <article className="flex min-w-0 flex-col gap-3 rounded-2xl border border-[var(--cg-border)] bg-white p-4 shadow-sm sm:p-5">
+    <article className="flex min-w-0 flex-col gap-3 rounded-2xl border border-[var(--cg-border)] bg-white p-5 shadow-sm">
       {businessLink ? (
         <Link {...businessLink} className={`${businessClass} cg-focus no-underline hover:underline`}>{business}</Link>
       ) : <div className={businessClass}>{business}</div>}
       <div className="min-w-0 space-y-1.5">
-        <Heading className="wrap-anywhere text-xl leading-tight font-bold text-[var(--cg-primary-dark)]">{title}</Heading>
+        <Heading className="wrap-anywhere text-lg leading-tight font-semibold text-[var(--cg-text)]">{title}</Heading>
         <p className="wrap-anywhere whitespace-pre-line text-sm text-[var(--cg-muted)]">{description}</p>
         {requirements && <p className="wrap-anywhere text-sm text-[var(--cg-text)]">{requirements}</p>}
       </div>

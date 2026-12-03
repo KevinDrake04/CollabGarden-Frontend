@@ -1,16 +1,50 @@
-/* CollabGarden shared design colors.
-   Change a value here to update every component that uses it. */
+/* CollabGarden colors. HeroUI reads the theme variables on :root. */
 :root {
   --cg-primary: #246b49;
   --cg-primary-dark: #174833;
   --cg-background: #eef7f1;
+  --cg-public: #f8f8f0;
   --cg-accent: #63a97a;
   --cg-text: #18201c;
   --cg-muted: #66736b;
   --cg-border: #dde5e0;
   --cg-surface: #ffffff;
   --cg-warning: #d89532;
+  --cg-warning-bg: #f6e4c4;
+  --cg-warning-fg: #6d4510;
   --cg-error: #c94c4c;
+  --cg-danger-bg: #f8e4e4;
+  --cg-danger-fg: #8d2f2f;
+
+  --accent: var(--cg-primary);
+  --accent-foreground: #fff;
+  --accent-hover: var(--cg-primary-dark);
+  --accent-soft: color-mix(in oklab, var(--cg-primary) 16%, transparent);
+  --accent-soft-foreground: var(--cg-primary-dark);
+  --accent-soft-hover: color-mix(in oklab, var(--cg-primary) 24%, transparent);
+  --focus: var(--cg-primary-dark);
+  --foreground: var(--cg-text);
+  --muted: var(--cg-muted);
+  --border: var(--cg-border);
+  --separator: var(--cg-border);
+  --background: var(--cg-public);
+  --surface: var(--cg-surface);
+  --surface-foreground: var(--cg-text);
+  --overlay: var(--cg-surface);
+  --overlay-foreground: var(--cg-text);
+  --link: var(--cg-primary-dark);
+  --default: #f3f6f4;
+  --default-foreground: var(--cg-text);
+  --default-hover: color-mix(in oklab, #f3f6f4 92%, var(--cg-text) 8%);
+  --field-background: var(--cg-surface);
+  --field-foreground: var(--cg-text);
+  --field-placeholder: var(--cg-muted);
+  --field-border: var(--cg-border);
+  --field-border-width: 1px;
+  --field-border-hover: color-mix(in oklab, var(--cg-border) 55%, var(--cg-text) 45%);
+  --field-border-focus: var(--cg-primary-dark);
+  --field-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --field-radius: 0.75rem;
 }
 
 .cg-focus:focus,
@@ -19,24 +53,41 @@
   outline-offset: 2px !important;
 }
 
-/* HeroUI resolves accent mixes on :root, so these fields set them again. */
-.cg-field,
-.cg-date-field {
-  --accent: var(--cg-primary);
-  --accent-foreground: #fff;
-  --accent-hover: color-mix(in oklab, var(--cg-primary) 88%, white);
-  --accent-soft: color-mix(in oklab, var(--cg-primary) 16%, transparent);
-  --accent-soft-foreground: var(--cg-primary-dark);
-  --accent-soft-hover: color-mix(in oklab, var(--cg-primary) 24%, transparent);
-  --focus: var(--cg-primary-dark);
-  --field-background: var(--cg-surface);
-  --field-foreground: var(--cg-text);
-  --field-placeholder: var(--cg-muted);
-  --overlay: var(--cg-surface);
-  --overlay-foreground: var(--cg-text);
-  --foreground: var(--cg-text);
-  --muted: var(--cg-muted);
-  --default: var(--cg-background);
+.button {
+  border-radius: 0.75rem;
+}
+
+.button:disabled,
+.button[aria-disabled="true"],
+.button[data-disabled="true"] {
+  opacity: 1;
+  --button-bg: var(--cg-surface);
+  --button-bg-hover: var(--cg-surface);
+  --button-bg-pressed: var(--cg-surface);
+  --button-fg: var(--cg-muted);
+  color: var(--cg-muted);
+  background-color: var(--cg-surface);
+  border: 1px solid var(--cg-border);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.tabs--secondary .tabs__indicator {
+  background-color: var(--cg-primary-dark);
+}
+
+.tabs--secondary .tabs__tab[data-selected="true"] {
+  color: var(--cg-primary-dark);
+}
+
+.label--required::after,
+[data-required="true"] > .label::after {
+  color: var(--cg-muted);
+}
+
+[data-invalid="true"] > .label::after,
+[aria-invalid="true"] > .label::after {
+  color: var(--cg-error);
 }
 
 .cg-date-field .calendar-year-picker__trigger[data-open="true"] .calendar-year-picker__trigger-indicator {

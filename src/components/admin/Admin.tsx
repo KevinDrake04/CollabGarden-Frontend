@@ -28,14 +28,14 @@ const statusColors: Record<string, BadgeColor> = {
   pending: "warning",
   waiting: "warning",
   approved: "success",
-  active: "success",
-  open: "success",
+  active: "accent",
+  open: "accent",
   invited: "accent",
   draft: "default",
   suspended: "danger",
   rejected: "danger",
   new: "accent",
-  replied: "success",
+  replied: "default",
   closed: "default",
 };
 
@@ -52,7 +52,7 @@ export function AdminStatusBadge({ status }: { status: string }) {
       size="sm"
       variant="soft"
       color={statusColors[key] ?? "default"}
-      className={key === "pending" ? "shrink-0 bg-[#f6e4c4] text-[#6d4510]" : "shrink-0"}
+      className={key === "pending" ? "shrink-0 bg-[var(--cg-warning-bg)] text-[var(--cg-warning-fg)]" : "shrink-0"}
     >
       {adminStatusLabel(status)}
     </Chip>
@@ -123,8 +123,8 @@ export function AdminStatCard({
   const tone = !alert
     ? "text-[var(--cg-text)]"
     : attention === "suspended"
-      ? "bg-[#f8e4e4] text-[#8d2f2f]"
-      : "bg-[#f6e4c4] text-[#6d4510]";
+      ? "bg-[var(--cg-danger-bg)] text-[var(--cg-danger-fg)]"
+      : "bg-[var(--cg-warning-bg)] text-[var(--cg-warning-fg)]";
   const hover = !href
     ? ""
     : !alert

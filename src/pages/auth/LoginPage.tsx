@@ -79,7 +79,7 @@ export default function LoginPage() {
   return (
     <AuthFrame>
       <form onSubmit={onSubmit} className={authCardClass}>
-        <h1 className="font-bold tracking-tight text-[var(--cg-primary-dark)]">
+        <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">
           Welcome back
         </h1>
         <p className="mt-2 text-sm">Log in to continue with CollabGarden.</p>

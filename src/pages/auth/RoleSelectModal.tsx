@@ -104,7 +104,7 @@ export function RolePrompt({
 
   return (
     <div className={authCardClass}>
-      <h1 className="font-bold tracking-tight text-balance text-[var(--cg-primary-dark)]">
+      <h1 className="text-3xl font-bold tracking-tight text-balance text-[var(--cg-primary-dark)] md:text-4xl">
         How would you like to join CollabGarden?
       </h1>
       <div className="mt-6">

@@ -61,7 +61,7 @@ export function PlaceholderPage({ title, note }: { title: string; note?: string 
   return (
     <>
       <p className="eyebrow">Temporary page</p>
-      <h1>{title}</h1>
+      <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">{title}</h1>
       <p>{note ?? "Page layout and functionality will be added later."}</p>
     </>
   );
