@@ -7,6 +7,8 @@ import {
   LegalConsent,
   legalConsentRequiredMessage,
 } from "../../components";
+import { businessProfileLimits } from "../../api/businessProfile";
+import { creatorProfileLimits } from "../../api/creatorProfile";
 import { loadCounties, type County } from "../../api/directory";
 import type { SignupRole } from "./RoleSelectModal";
 import {
@@ -84,11 +86,16 @@ export function ProfileCompletionForm({
     event.preventDefault();
     if (submitting) return;
     const trimmedName = name.trim();
-    const nextNameError = trimmedName
-      ? ""
-      : isBusiness
+    const nameLimit = isBusiness ? businessProfileLimits.name : creatorProfileLimits.displayName;
+    const nextNameError = !trimmedName
+      ? isBusiness
         ? "Enter your business name."
-        : "Enter your display name.";
+        : "Enter your display name."
+      : trimmedName.length > nameLimit
+        ? isBusiness
+          ? `Use ${nameLimit} characters or fewer for the business name.`
+          : `Use ${nameLimit} characters or fewer for the display name.`
+        : "";
     const nextSocialError = isBusiness ? "" : requiredCreatorLinkError(links);
     const nextConsentError = agreed ? "" : legalConsentRequiredMessage;
     setNameError(nextNameError);

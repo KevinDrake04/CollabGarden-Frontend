@@ -72,6 +72,7 @@ import { SiteFooter } from "../../components/SiteFooter";
 import { SiteHeader } from "../auth/SiteHeader";
 import {
   dashboardPath,
+  onboardingPath,
   expireSession,
   readSession,
   readSessionExpired,
@@ -139,7 +140,7 @@ function sectionFrom(param: string | undefined): Section | "unknown" {
   return param in sections ? (param as Section) : "unknown";
 }
 
-function sessionRoleName(role: Session["role"]) {
+function sessionRoleName(role: Exclude<Session["role"], null>) {
   if (role === "business") return "business";
   if (role === "creator") return "creator";
   return "administrator";
@@ -706,10 +707,12 @@ export default function AdminDashboardPage() {
                 <>
                   <AppNotice
                     tone="info"
-                    message={`This dashboard is for administrator accounts. You are signed in as a ${sessionRoleName(session.role)} account.`}
+                    message={session.needsOnboarding
+                      ? "This dashboard is for administrator accounts. Finish setting up your account first."
+                      : `This dashboard is for administrator accounts. You are signed in as a ${sessionRoleName(session.role)} account.`}
                   />
-                  <Link to={dashboardPath(session.role)} className={actionLink}>
-                    Go to your dashboard
+                  <Link to={session.needsOnboarding ? onboardingPath : dashboardPath(session.role)} className={actionLink}>
+                    {session.needsOnboarding ? "Finish setup" : "Go to your dashboard"}
                   </Link>
                 </>
               )}

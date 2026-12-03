@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 import { verifiedBusinessIds, type Session } from "./auth";
+import { reportIfOnboardingRequired } from "./onboardingRequired";
 import {
   CampaignApiError, listCampaignCreators, listCampaigns, listMyApplications, readCampaign,
   type Campaign, type CampaignApplication,
@@ -150,7 +151,9 @@ async function request(path: string, options: {
     }
   }
   if (!response.ok) {
-    throw new CollaborationApiError(response.status, errorMessage(response.status, body));
+    const message = errorMessage(response.status, body);
+    reportIfOnboardingRequired(response.status, message, options.token);
+    throw new CollaborationApiError(response.status, message);
   }
   return body;
 }

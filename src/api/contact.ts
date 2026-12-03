@@ -2,6 +2,8 @@
 
 // A reply that was saved but not emailed is HTTP 502 with a string detail.
 
+import { reportIfOnboardingRequired } from "./onboardingRequired";
+
 export class ContactApiError extends Error {
   readonly status: number;
   readonly fields: Partial<Record<ContactField, string>>;
@@ -127,7 +129,11 @@ async function request(path: string, token: string | null, init: RequestInit = {
       body = null;
     }
   }
-  if (!response.ok) throw errorFromBody(response.status, body);
+  if (!response.ok) {
+    const error = errorFromBody(response.status, body);
+    reportIfOnboardingRequired(response.status, error.message, token);
+    throw error;
+  }
   return body;
 }
 

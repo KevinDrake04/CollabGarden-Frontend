@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { AppNotice } from "../../components";
 import { AuthFrame, AuthReturnLink, authCardClass, authHeadingClass } from "./AuthFrame";
 import { consumeGoogleCallback, type GoogleEntry } from "./googleAuth";
-import { dashboardPath, watchSession, writeSession } from "./session";
+import { onboardingPath, routeForSession, watchSession, writeSession } from "./session";
 
 export default function AuthCallbackPage() {
   const navigate = useNavigate();
@@ -25,7 +25,11 @@ export default function AuthCallbackPage() {
         return;
       }
       writeSession(verified.session, verified.account);
-      navigate(dashboardPath(verified.session.role), { replace: true });
+      const destination = routeForSession(verified.session);
+      navigate(destination, {
+        replace: true,
+        state: destination === onboardingPath ? { returnTo } : null,
+      });
     }).catch((reason: unknown) => {
       if (!active) return;
       const message = reason instanceof Error ? reason.message : "Google sign-in failed. Please try again.";

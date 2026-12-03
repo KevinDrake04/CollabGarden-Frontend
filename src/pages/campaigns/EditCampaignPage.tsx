@@ -75,6 +75,7 @@ function roleNotice(role: Session["role"]) {
     return "Creator accounts cannot edit campaigns. Use a business account that owns this campaign.";
   }
   if (role === "admin") return "Administrator accounts cannot edit campaigns.";
+  if (role == null) return "Finish setting up your account before editing campaigns.";
   return "This account cannot edit campaigns.";
 }
 
