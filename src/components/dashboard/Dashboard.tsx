@@ -194,21 +194,25 @@ export function CampaignMetadata({ location, date, offer, budget }: {
   if (!location && !date && !offer && !budget) return null;
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 text-xs font-medium text-[var(--cg-muted)]">
+    <div className="flex min-w-0 flex-col gap-2 text-xs font-medium text-[var(--cg-muted)]">
       {location && (
-        <span className="inline-flex min-w-0 items-center gap-1.5">
-          <MapPin size={15} className="shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />
+        <span className="flex min-w-0 items-start gap-1.5">
+          <MapPin size={15} className="mt-0.5 shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />
           <span className="min-w-0 wrap-anywhere">{location}</span>
         </span>
       )}
       {date && (
-        <span className="inline-flex min-w-0 items-center gap-1.5">
-          <Calendar size={15} className="shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />
+        <span className="flex min-w-0 items-start gap-1.5">
+          <Calendar size={15} className="mt-0.5 shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />
           <span className="min-w-0 wrap-anywhere">{date}</span>
         </span>
       )}
-      {offer && <CompensationBadge offer={offer} />}
-      {budget && <span className="inline-flex items-center gap-1.5"><Banknote size={15} aria-hidden="true" />{budget}</span>}
+      {(offer || budget) && (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+          {offer && <CompensationBadge offer={offer} />}
+          {budget && <span className="inline-flex items-center gap-1.5"><Banknote size={15} aria-hidden="true" />{budget}</span>}
+        </div>
+      )}
     </div>
   );
 }
@@ -232,20 +236,29 @@ export function OpportunityCard({
       <span className="min-w-0 wrap-anywhere">{businessName}</span>
     </>
   );
-  const businessClass = "flex w-fit max-w-full items-center gap-2.5 rounded-lg text-sm font-semibold text-[var(--cg-primary)]";
+  const businessClass = "flex w-fit max-w-full items-center gap-2 rounded-lg text-sm font-medium text-[var(--cg-primary-dark)]";
 
   return (
-    <article className="flex min-w-0 flex-col gap-3 rounded-2xl border border-[var(--cg-border)] bg-white p-5 shadow-sm">
+    <article className="flex min-w-0 flex-col gap-3 rounded-2xl border border-[var(--cg-border)] bg-white p-4 shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <Heading className="min-w-0 flex-1 wrap-anywhere text-lg leading-snug font-semibold text-[var(--cg-text)]">{title}</Heading>
+        {offer && <CompensationBadge offer={offer} />}
+      </div>
       {businessLink ? (
         <Link {...businessLink} className={`${businessClass} cg-focus no-underline hover:underline`}>{business}</Link>
       ) : <div className={businessClass}>{business}</div>}
-      <div className="min-w-0 space-y-1.5">
-        <Heading className="wrap-anywhere text-lg leading-tight font-semibold text-[var(--cg-text)]">{title}</Heading>
-        <p className="wrap-anywhere whitespace-pre-line text-sm text-[var(--cg-muted)]">{description}</p>
-        {requirements && <p className="wrap-anywhere text-sm text-[var(--cg-text)]">{requirements}</p>}
-      </div>
-      <CampaignMetadata location={location} date={date} offer={offer} />
-      {children && <div className="mt-auto flex min-w-0 flex-wrap items-center gap-2 pt-1">{children}</div>}
+      <p className="wrap-anywhere whitespace-pre-line text-sm leading-6 text-[var(--cg-muted)]">{description}</p>
+      {requirements && (
+        <p className="wrap-anywhere text-sm text-[var(--cg-text)]">
+          <span className="font-medium">Needs</span> {requirements}
+        </p>
+      )}
+      {(location || date || children) && (
+        <div className="mt-auto flex flex-col gap-3">
+          <CampaignMetadata location={location} date={date} />
+          {children && <div className="flex min-w-0 flex-wrap items-center gap-2">{children}</div>}
+        </div>
+      )}
     </article>
   );
 }

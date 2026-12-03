@@ -93,10 +93,17 @@ function emptyCountyPlace(names: string[]) {
 
 function locationLabel(county: string) {
   if (!county) return "New Jersey";
-  // One name stays "Essex County, NJ". Several names stay a list.
-  const names = county.split(", ");
+  const names = county.split(", ").filter(Boolean);
   if (names.length === 1) return `${names[0]} County, NJ`;
-  return `${names.map((name) => `${name} County`).join(", ")}, NJ`;
+  if (names.length === 2) return `${names[0]} and ${names[1]} Counties, NJ`;
+  return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]} Counties, NJ`;
+}
+
+function countPlace(names: string[]) {
+  if (names.length === 0) return "";
+  if (names.length === 1) return ` in ${names[0]} County`;
+  if (names.length === 2) return ` in ${names[0]} and ${names[1]} Counties`;
+  return ` in ${names.length} counties`;
 }
 
 // The open-campaign list includes county ids. Several selected counties are
@@ -150,18 +157,18 @@ function DirectoryCard({ entry }: { entry: DirectoryEntry }) {
     <Link
       to={profilePath(entry)}
       state={{ discoverFrom: `${location.pathname}${location.search}${location.hash}` }}
-      className="flex min-w-0 items-center gap-4 rounded-2xl border border-[var(--cg-border)] bg-white p-5 text-[var(--cg-text)] no-underline shadow-sm transition hover:border-[var(--cg-accent)] hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary)]"
+      className="group flex h-full min-w-0 items-center gap-3 rounded-2xl border border-[var(--cg-border)] bg-white p-3.5 text-[var(--cg-text)] no-underline shadow-sm transition hover:border-[var(--cg-accent)] hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary)]"
     >
-      <AppAvatar name={entry.name} imageUrl={entry.imageUrl} size="lg" />
+      <AppAvatar name={entry.name} imageUrl={entry.imageUrl} size="md" />
       <div className="min-w-0 flex-1">
-        <h2 className="break-words text-lg font-semibold text-[var(--cg-text)]">{entry.name}</h2>
-        <p className="mt-1 text-sm text-[var(--cg-muted)]">{entry.category}</p>
-        <p className="mt-2 flex items-center gap-1.5 text-sm text-[var(--cg-muted)]">
-          <MapPin size={15} className="shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />
-          {locationLabel(entry.county)}
+        <h2 className="break-words text-base leading-snug font-semibold text-[var(--cg-text)]">{entry.name}</h2>
+        <p className="mt-0.5 break-words text-sm text-[var(--cg-muted)]">{entry.category}</p>
+        <p className="mt-1.5 flex items-start gap-1.5 text-sm text-[var(--cg-muted)]">
+          <MapPin size={15} className="mt-0.5 shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />
+          <span className="min-w-0 break-words">{locationLabel(entry.county)}</span>
         </p>
       </div>
-      <ArrowUpRight size={18} className="shrink-0 text-[var(--cg-muted)]" aria-hidden="true" />
+      <ArrowUpRight size={16} className="shrink-0 text-[var(--cg-muted)] transition-colors group-hover:text-[var(--cg-primary)]" aria-hidden="true" />
     </Link>
   );
 }
@@ -346,79 +353,80 @@ export default function DirectoryPage() {
     </AppButton>
   );
 
+  const resultSummary = `Loading ${pluralName}...`;
+
   return (
     <div className="flex-1">
-    <div className="mx-auto w-full min-w-0 max-w-6xl px-4 py-10 text-[var(--cg-text)] md:px-8 md:py-14">
-      <div className="flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
-      <div className="max-w-2xl lg:col-start-1 lg:row-start-1">
+    <div className="mx-auto w-full min-w-0 max-w-6xl px-4 py-8 text-[var(--cg-text)] md:px-8 md:py-12">
+      <div className="max-w-2xl">
         <h1 ref={headingRef} tabIndex={-1} className="scroll-mt-24 text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">
           Explore CollabGarden
         </h1>
-        <p className="mt-3 text-base">
+        <p className="mt-2 text-base">
           Discover local businesses, creators, and open campaigns across New Jersey.
         </p>
       </div>
 
-      <aside
-        aria-labelledby="directory-map-heading"
-        className="mx-auto w-full max-w-[320px] lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mx-0 lg:max-w-none lg:sticky lg:top-24"
-      >
-        <h2 id="directory-map-heading" className="mb-3 text-center text-sm font-semibold text-[var(--cg-primary-dark)] lg:text-left">
-          Counties
-        </h2>
-        <NJCountyMap
-          selected={hasCounty ? counties : NJ_COUNTY_NAMES}
-          onSelect={(name) => updateFilters({ counties: [name] })}
-        />
-      </aside>
-
-      <div className="space-y-8 lg:col-start-1 lg:row-start-2">
-      <div
-        className="flex w-full flex-wrap gap-1 rounded-2xl border border-[var(--cg-border)] bg-white p-1 shadow-sm sm:inline-flex sm:w-auto"
-        role="group"
-        aria-label="Discover type"
-      >
-        {([
-          ["business", "Businesses"],
-          ["creator", "Creators"],
-          ["campaign", "Campaigns"],
-        ] as const).map(([option, label]) => (
-          <button
-            key={option}
-            type="button"
-            aria-pressed={filters.type === option}
-            onClick={() => updateFilters({ type: option })}
-            className={`min-w-0 flex-1 rounded-xl px-3 py-2.5 text-sm font-semibold whitespace-nowrap transition-colors sm:flex-none sm:px-5 ${
-              filters.type === option
-                ? "bg-[var(--cg-primary)] text-white"
-                : "text-[var(--cg-muted)] hover:bg-[var(--cg-background)] hover:text-[var(--cg-primary-dark)]"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <div className="rounded-2xl border border-[var(--cg-border)] bg-white p-4 shadow-sm md:p-5">
-        <div className="grid grid-cols-1 items-end gap-4 md:grid-cols-2">
+      <div className="mt-6 rounded-2xl border border-[var(--cg-border)] bg-white p-3 shadow-sm md:p-4">
+        <div
+          className="flex w-full gap-1 rounded-xl bg-[var(--cg-background)] p-1 sm:inline-flex sm:w-auto"
+          role="group"
+          aria-label="Discover type"
+        >
+          {([
+            ["business", "Businesses"],
+            ["creator", "Creators"],
+            ["campaign", "Campaigns"],
+          ] as const).map(([option, label]) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={filters.type === option}
+              onClick={() => updateFilters({ type: option })}
+              className={`min-w-0 flex-1 rounded-lg px-3 py-2 text-sm font-semibold whitespace-nowrap transition-colors sm:flex-none sm:px-5 ${
+                filters.type === option
+                  ? "bg-[var(--cg-primary)] text-white"
+                  : "text-[var(--cg-muted)] hover:bg-white hover:text-[var(--cg-primary-dark)]"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-end">
           <AppSearch
             label={showingCampaigns ? "Search campaigns" : "Search directory"}
             placeholder={showingCampaigns ? "Search name or description" : "Search name or category"}
             value={filters.query}
             onChange={(query) => updateFilters({ query }, "search")}
           />
-          <CountyFilter
-            options={NJ_COUNTY_NAMES}
-            selected={filters.counties}
-            onChange={(selected) => updateFilters({ counties: selected })}
-          />
+          <div className="flex min-w-0 items-center gap-3">
+            <div
+              className="pointer-events-none w-[4.5rem] shrink-0 rounded-xl bg-[var(--cg-background)] p-1 lg:hidden"
+              aria-hidden="true"
+            >
+              <NJCountyMap interactive={false} selected={counties} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <CountyFilter
+                options={NJ_COUNTY_NAMES}
+                selected={filters.counties}
+                onChange={(selected) => updateFilters({ counties: selected })}
+              />
+            </div>
+          </div>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {!loading && !error && !countyHasNoListings && (
-          <p className="text-sm font-medium" aria-live="polite">
-            {resultCount} {countLabel} found
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 lg:justify-start">
+        {!error && (
+          <p className="text-sm text-[var(--cg-muted)]" aria-live="polite" role={loading ? "status" : undefined}>
+            {loading ? resultSummary : (
+              <>
+                <span className="font-semibold text-[var(--cg-primary-dark)]">{resultCount}</span>
+                {` ${countLabel}${countPlace(filters.counties)}`}
+              </>
+            )}
           </p>
         )}
         <div className="flex flex-wrap gap-2">
@@ -430,21 +438,39 @@ export default function DirectoryPage() {
         </div>
       </div>
 
-      {notice && <AppNotice message={notice} onClose={() => setNotice("")} />}
+      {notice && <div className="mt-4"><AppNotice message={notice} onClose={() => setNotice("")} /></div>}
       {!showingCampaigns && result.entries && result.loadFailed && (
-        <AppNotice
-          tone="error"
-          message="Couldn't refresh the directory. Showing the last results."
-          onClose={() => setResult((shown) => ({ ...shown, loadFailed: false }))}
-        />
+        <div className="mt-4">
+          <AppNotice
+            tone="error"
+            message="Couldn't refresh the directory. Showing the last results."
+            onClose={() => setResult((shown) => ({ ...shown, loadFailed: false }))}
+          />
+        </div>
       )}
-      {showingCampaigns && creator && <CreatorApplicationFeedback applications={applications} />}
+      {showingCampaigns && creator && (
+        <div className="mt-4"><CreatorApplicationFeedback applications={applications} /></div>
+      )}
 
+      <div className="mt-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(300px,340px)] lg:items-start lg:gap-8">
+      <aside
+        aria-labelledby="directory-map-heading"
+        className="hidden lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1 lg:block"
+      >
+        <h2 id="directory-map-heading" className="sr-only">Counties</h2>
+        <NJCountyMap
+          selected={counties}
+          emptyLabel="All counties"
+          onSelect={(name) => updateFilters({ counties: [name] })}
+        />
+      </aside>
+
+      <div className="min-w-0 lg:col-start-1 lg:row-start-1">
       {loading ? (
-        <div className="grid gap-4 lg:grid-cols-2" aria-label={showingCampaigns ? "Loading campaigns" : "Loading directory"}>
-          <LoadingSkeleton />
-          <LoadingSkeleton />
-          <LoadingSkeleton />
+        <div className="grid gap-3 sm:grid-cols-2" aria-busy="true" aria-label={showingCampaigns ? "Loading campaigns" : "Loading directory"}>
+          <LoadingSkeleton lines={2} />
+          <LoadingSkeleton lines={2} />
+          <LoadingSkeleton lines={2} />
         </div>
       ) : error ? (
         <div role="alert" className="space-y-3">
@@ -527,7 +553,7 @@ export default function DirectoryPage() {
           ) : clearFiltersButton}
         />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           {entries.map((entry) => <DirectoryCard key={entry.id} entry={entry} />)}
         </div>
       )}

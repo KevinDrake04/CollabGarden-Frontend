@@ -14,11 +14,11 @@ export default function CampaignListPage() {
   const countLabel = campaigns.length === 1 ? "open campaign" : "open campaigns";
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-6xl flex-1 space-y-8 px-4 py-10 text-[var(--cg-text)] md:px-8 md:py-14">
+    <div className="mx-auto w-full min-w-0 max-w-6xl flex-1 space-y-6 px-4 py-8 text-[var(--cg-text)] md:px-8 md:py-12">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="max-w-2xl">
             <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">Campaigns</h1>
-            <p className="mt-3 text-base">
+            <p className="mt-2 text-base">
               Open collaboration offers from New Jersey businesses. Drafts are not shown.
             </p>
           </div>
@@ -38,7 +38,7 @@ export default function CampaignListPage() {
         )}
 
         {load.status === "loading" ? (
-          <div className="grid gap-4 md:grid-cols-2" aria-label="Loading campaigns">
+          <div className="grid gap-3 md:grid-cols-2" aria-label="Loading campaigns">
             <LoadingSkeleton />
             <div className="hidden md:block"><LoadingSkeleton /></div>
           </div>
@@ -65,8 +65,8 @@ export default function CampaignListPage() {
           />
         ) : (
           <>
-            <p className="text-sm font-medium" aria-live="polite">
-              {campaigns.length} {countLabel}
+            <p className="text-sm text-[var(--cg-muted)]" aria-live="polite">
+              <span className="font-semibold text-[var(--cg-primary-dark)]">{campaigns.length}</span> {countLabel}
             </p>
             <OpportunityList
               campaigns={campaigns}

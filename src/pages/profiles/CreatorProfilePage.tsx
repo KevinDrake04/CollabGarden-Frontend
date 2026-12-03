@@ -54,9 +54,6 @@ function CreatorProfile({
   const bio = creator.bio?.trim() || "";
   const followerRange = creator.follower_range?.trim() || "";
   const countyName = countyNameForId(creator.county_id, counties);
-  const countyMissing = creator.county_id == null
-    ? "No county listed."
-    : "County name is unavailable.";
   const posts = (creator.sample_posts ?? []).flatMap((post, index) => {
     if (!post) return [];
     const caption = post.caption?.trim() || "";
@@ -73,22 +70,20 @@ function CreatorProfile({
           name={name}
           imageUrl={creator.photo_url || undefined}
           summary={niche}
-          emptySummary="No niche listed."
         >
-          <div className="mt-4">
-            <div className="mb-2 text-sm text-[var(--cg-muted)]">County</div>
-            <CountyList
-              names={countyName ? [countyName] : []}
-              missingLabel={countyMissing}
-            />
-          </div>
-          <div className="mt-3 flex items-center gap-1.5 text-sm text-[var(--cg-muted)]">
-            <Users size={15} className="shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />
-            <span>Followers</span>
-            <span className="font-medium text-[var(--cg-text)]">
-              {followerRange || "Not specified"}
-            </span>
-          </div>
+          {(countyName || followerRange) && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {countyName ? (
+                <CountyList names={[countyName]} />
+              ) : null}
+              {followerRange ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--cg-border)] bg-[var(--cg-background)] px-3 py-1 text-sm font-medium text-[var(--cg-primary-dark)]">
+                  <Users size={14} className="shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />
+                  {followerRange} followers
+                </span>
+              ) : null}
+            </div>
+          )}
           <CreatorProfileLinks links={creator.social_links} />
         </ProfileHeader>
         {creator.creator_id === routeId ? (
@@ -101,40 +96,37 @@ function CreatorProfile({
         ) : null}
       </div>
 
-      <ProfileDetails title="About" text={bio} emptyLabel="No bio yet." />
-
-      <ProfileDetails
-        title="Sample posts"
-        emptyLabel={posts.length === 0 ? "No sample posts yet." : undefined}
-      >
-        {posts.length > 0 ? (
-          <ul className="m-0 flex list-none flex-col gap-3 p-0">
-            {posts.map((post) => (
-              <li
-                key={post.index}
-                className="rounded-xl bg-[var(--cg-background)] p-4"
-              >
-                {post.caption && (
-                  <div className="text-sm leading-relaxed break-words text-[var(--cg-text)]">
-                    {post.caption}
-                  </div>
-                )}
-                {post.href && (
-                  <a
-                    href={post.href}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={`${post.caption ? "mt-2" : ""} inline-flex items-center gap-1 text-sm font-semibold text-[var(--cg-primary-dark)] no-underline`}
-                  >
-                    View post
-                    <ArrowUpRight size={15} aria-hidden="true" />
-                  </a>
-                )}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </ProfileDetails>
+      {(bio || posts.length > 0) && (
+        <div className={`grid items-start gap-4 ${bio && posts.length > 0 ? "lg:grid-cols-2" : ""}`}>
+          {bio ? <ProfileDetails title="About" text={bio} /> : null}
+          {posts.length > 0 ? (
+            <ProfileDetails title="Sample posts">
+              <ul className={`m-0 grid list-none gap-4 p-0 ${!bio && posts.length > 1 ? "sm:grid-cols-2" : ""}`}>
+                {posts.map((post) => (
+                  <li key={post.index} className="min-w-0 border-l-4 border-[var(--cg-accent)] pl-3">
+                    {post.caption && (
+                      <p className="m-0 text-sm leading-relaxed break-words text-[var(--cg-text)]">
+                        {post.caption}
+                      </p>
+                    )}
+                    {post.href && (
+                      <a
+                        href={post.href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={`${post.caption ? "mt-2 " : ""}inline-flex w-fit items-center gap-1 text-sm font-semibold text-[var(--cg-primary-dark)] no-underline`}
+                      >
+                        View post
+                        <ArrowUpRight size={15} aria-hidden="true" />
+                      </a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </ProfileDetails>
+          ) : null}
+        </div>
+      )}
     </>
   );
 }

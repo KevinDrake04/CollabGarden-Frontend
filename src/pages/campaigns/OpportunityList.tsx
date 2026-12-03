@@ -101,7 +101,7 @@ export function OpportunityList({
     ? applications.load.items.map((item) => [item.campaign_id, item]) : []);
 
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid gap-3 md:grid-cols-2">
       {campaigns.map((campaign) => {
         const business = businessById.get(campaign.business_id);
         const details = {
