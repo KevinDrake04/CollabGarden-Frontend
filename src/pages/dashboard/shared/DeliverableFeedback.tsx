@@ -17,13 +17,15 @@ type History =
 function FeedbackEntry({ entry }: { entry: Feedback }) {
   const revision = entry.feedback_type === "revision_request";
   return (
-    <div className="flex flex-col gap-1 text-sm">
-      <p className="font-medium">
+    <div className={revision
+      ? "flex flex-col gap-1 rounded-xl border border-[var(--cg-warning)] bg-[var(--cg-warning-bg)] px-3 py-2.5 text-sm text-[var(--cg-warning-fg)]"
+      : "flex flex-col gap-1 rounded-xl bg-[var(--cg-background)] px-3 py-2.5 text-sm text-[var(--cg-text)]"}>
+      <p className="font-semibold">
         {revision ? "Revision requested" : "Approved"}
         {revision && entry.resolved_at && " (resolved)"}
       </p>
       {entry.created_at && (
-        <time dateTime={entry.created_at} className="text-xs text-[var(--cg-muted)]">
+        <time dateTime={entry.created_at} className={revision ? "text-xs" : "text-xs text-[var(--cg-muted)]"}>
           {new Date(entry.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
         </time>
       )}
@@ -51,10 +53,9 @@ export function DeliverableFeedback({ deliverable, session }: { deliverable: Del
   }
 
   return (
-    <div className="group flex flex-col gap-2 border-t border-[var(--cg-border)] pt-3">
+    <div className="group flex flex-col gap-2">
       {latest && (
         <div className={historyIncludesLatest ? "group-has-[details[open]]:hidden" : undefined}>
-          <h4 className="mb-1 text-sm font-semibold">Latest feedback</h4>
           <FeedbackEntry entry={latest} />
         </div>
       )}
@@ -76,9 +77,9 @@ export function DeliverableFeedback({ deliverable, session }: { deliverable: Del
             history.entries.length === 0 ? (
               <p className="text-sm">{latest ? "No additional feedback in history." : "No feedback yet."}</p>
             ) : (
-              <ul className="flex w-full flex-col gap-3">
+              <ul className="flex w-full flex-col gap-2">
                 {history.entries.map((entry) => (
-                  <li key={entry.feedback_id} className="rounded-lg bg-[var(--cg-surface)] p-3">
+                  <li key={entry.feedback_id}>
                     <FeedbackEntry entry={entry} />
                   </li>
                 ))}

@@ -29,14 +29,14 @@ export function CategoryTabs<Id extends string>({
         const match = categories.find((category) => category.id === key);
         if (match) onSelect(match.id);
       }}
-      className="min-w-0 max-w-full"
+      className="cg-category-tabs min-w-0 max-w-full"
     >
       <Tabs.ListContainer className="max-w-full">
         <Tabs.List aria-label={label}>
           {categories.map((category) => {
             const needsAttention = category.attention === true && category.count > 0;
             return (
-              <Tabs.Tab id={category.id} key={category.id} className="w-auto shrink-0">
+              <Tabs.Tab id={category.id} key={category.id} className="w-auto">
                 {category.label}{" "}
                 <span className={needsAttention
                   ? "font-semibold text-[var(--cg-warning-fg)] tabular-nums"

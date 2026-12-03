@@ -37,6 +37,7 @@ import { businessSearch, BusinessSwitcher, useBusinessNames, useSelectedBusiness
 import { useVisibleRefresh } from "../../../utils/useVisibleRefresh";
 import {
   AccountCheck,
+  sectionTitleClass,
   titleClass,
   textLinkClass,
   useWorkspaceSession,
@@ -73,12 +74,14 @@ export function CampaignGrid({
   session,
   selectedBusinessId,
   onClosed,
+  preview = false,
 }: {
   campaigns: Campaign[];
   counties: County[];
   session: Session;
   selectedBusinessId: number | null;
   onClosed: (campaign: Campaign) => void;
+  preview?: boolean;
 }) {
   const navigate = useNavigate();
   const [pendingClose, setPendingClose] = useState<Campaign | null>(null);
@@ -141,60 +144,67 @@ export function CampaignGrid({
     }
   }
 
+  const rows = Array.from({ length: Math.ceil(campaigns.length / 2) }, (_, index) => (
+    campaigns.slice(index * 2, index * 2 + 2)
+  ));
+
   return (
     <>
-      <div className="grid gap-4 md:grid-cols-2">
-        {campaigns.map((campaign) => {
-          const draft = campaign.status === "draft";
-          const open = campaign.status === "open";
-          return (
-            <CampaignCard
-              key={campaign.campaign_id}
-              title={campaign.name}
-              description={campaign.description?.trim() || "No description was provided."}
-              status={statusLabel(campaign.status)}
-              location={countyLabel(campaign.county_ids, counties)}
-              date={dateLabel(campaign)}
-              offer={campaign.offer_type}
-              note={requirementsLabel(campaign.deliverable_requirements)}
-            >
-              {(draft || open) && (
-                <div className="flex flex-wrap gap-2">
-                  <AppButton
-                    variant="secondary"
-                    className="self-start"
-                    onPress={() => navigate(`/campaigns/${campaign.campaign_id}/edit`)}
-                  >
-                    <Pencil aria-hidden="true" className="size-4!" />
-                    {draft ? "Edit draft" : "Edit campaign"}
-                  </AppButton>
-                  {open && (
-                    <AppButton
-                      variant="neutral"
-                      className="self-start"
-                      isDisabled={closing}
-                      onPress={() => {
-                        setCloseError("");
-                        lastCloseTarget.current = campaign;
-                        setPendingClose(campaign);
-                      }}
-                    >
-                      <CircleX aria-hidden="true" className="size-4!" />
-                      Close campaign
-                    </AppButton>
+      <div className="cg-campaign-rows">
+        {rows.map((row) => (
+          <div key={row.map((campaign) => campaign.campaign_id).join("-")} className="cg-campaign-pair">
+            {row.map((campaign) => {
+              const draft = campaign.status === "draft";
+              const open = campaign.status === "open";
+              return (
+                <CampaignCard
+                  key={campaign.campaign_id}
+                  aligned
+                  title={campaign.name}
+                  description={campaign.description?.trim() || "No description was provided."}
+                  status={statusLabel(campaign.status)}
+                  location={countyLabel(campaign.county_ids, counties)}
+                  date={dateLabel(campaign)}
+                  offer={campaign.offer_type}
+                  note={requirementsLabel(campaign.deliverable_requirements)}
+                  actions={(draft || open) && (
+                    <>
+                      <AppButton
+                        variant="secondary"
+                        onPress={() => navigate(`/campaigns/${campaign.campaign_id}/edit`)}
+                      >
+                        <Pencil aria-hidden="true" className="size-4!" />
+                        {draft ? "Edit draft" : "Edit campaign"}
+                      </AppButton>
+                      {open && (
+                        <AppButton
+                          variant="neutral"
+                          isDisabled={closing}
+                          onPress={() => {
+                            setCloseError("");
+                            lastCloseTarget.current = campaign;
+                            setPendingClose(campaign);
+                          }}
+                        >
+                          <CircleX aria-hidden="true" className="size-4!" />
+                          Close campaign
+                        </AppButton>
+                      )}
+                    </>
                   )}
-                </div>
-              )}
-              {!draft && (
-                <CampaignApplications
-                  key={`${session.userId}:${session.accessToken}`}
-                  campaignId={campaign.campaign_id}
-                  session={session}
-                />
-              )}
-            </CampaignCard>
-          );
-        })}
+                >
+                  {!draft && !preview && (
+                    <CampaignApplications
+                      key={`${session.userId}:${session.accessToken}`}
+                      campaignId={campaign.campaign_id}
+                      session={session}
+                    />
+                  )}
+                </CampaignCard>
+              );
+            })}
+          </div>
+        ))}
       </div>
       <ConfirmDialog
         open={pendingClose != null}
@@ -331,37 +341,35 @@ export default function BusinessDashboard() {
   if (scopedDeliverables) deliverableStatus = "ready";
 
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex max-w-2xl flex-col gap-5">
-        <div>
+    <div className="flex flex-col gap-10">
+      <div className="flex flex-col gap-5">
+        <div className="max-w-2xl">
           <h1 className={`break-words ${titleClass}`}>
             {ready && knownName ? `Welcome, ${knownName}` : "Welcome"}
           </h1>
           {profile?.description?.trim() && (
-            <p className="mt-2 text-base text-[var(--cg-muted)]">{profile.description.trim()}</p>
+            <p className="mt-2 text-sm leading-6 text-[var(--cg-muted)]">{profile.description.trim()}</p>
           )}
         </div>
         {ready && (
           <BusinessSwitcher ids={ids} names={names} selected={selected} onChange={choose} />
         )}
-      </div>
 
-      <AccountCheck state={accountState} message={accountError} onRetry={retry} />
-      {ready && (
-        <BusinessApprovalNotice profile={ownBusiness} businessId={selected} />
-      )}
+        <AccountCheck state={accountState} message={accountError} onRetry={retry} />
+        {ready && (
+          <BusinessApprovalNotice profile={ownBusiness} businessId={selected} />
+        )}
 
-      {ready && ids.length === 0 && (
-        <AppNotice
-          tone="info"
-          message="This account is not linked to a business, so there are no campaigns to show."
-        />
-      )}
+        {ready && ids.length === 0 && (
+          <AppNotice
+            tone="info"
+            message="This account is not linked to a business, so there are no campaigns to show."
+          />
+        )}
 
-      {ready && ids.length > 0 && (
-        <>
-          <section aria-label="Overview">
-            <div className="grid gap-3 md:grid-cols-3 md:gap-4">
+        {ready && ids.length > 0 && (
+          <section aria-label="Summary">
+            <div className="grid gap-3 sm:grid-cols-3">
               <DashboardStatCard
                 label="Open campaigns"
                 value={openCount ?? "-"}
@@ -379,10 +387,14 @@ export default function BusinessDashboard() {
               />
             </div>
           </section>
+        )}
+      </div>
 
-          <section className="flex flex-col gap-4">
+      {ready && ids.length > 0 && (
+        <div className="flex flex-col gap-8">
+          <section className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-xl font-semibold text-[var(--cg-primary-dark)]">My Campaigns</h2>
+              <h2 className={sectionTitleClass}>My Campaigns</h2>
               <Link to={`/dashboard/business/campaigns${query}`} className={textLinkClass}>
                 View campaigns
               </Link>
@@ -411,6 +423,7 @@ export default function BusinessDashboard() {
                 session={session}
                 selectedBusinessId={selected}
                 onClosed={applyConfirmedClose}
+                preview
               />
             )}
           </section>
@@ -433,7 +446,7 @@ export default function BusinessDashboard() {
               priority={["submitted", "revision_requested", "draft", "approved"]}
             />
           </section>
-        </>
+        </div>
       )}
     </div>
   );

@@ -7,7 +7,7 @@ import { AppAvatar } from "../ui/Avatar";
 import { AppButton } from "../ui/Buttons";
 
 // Presentational dashboard pieces. Pages pass in their own data.
-const cardClass = "rounded-2xl border border-[var(--cg-border)] bg-white p-5";
+const cardClass = "rounded-2xl border border-[var(--cg-border)] bg-white p-4";
 
 export interface DashboardLayoutProps {
   title: string;
@@ -59,17 +59,17 @@ export function DashboardStatCard({
 }: DashboardStatCardProps) {
   const compactValue = typeof value === "number" || String(value).length <= 4;
   const valueClass = compactValue
-    ? "text-3xl leading-none font-bold tracking-tight text-[var(--cg-primary-dark)] tabular-nums"
+    ? "text-2xl leading-none font-bold tracking-tight text-[var(--cg-primary-dark)] tabular-nums"
     : "text-lg font-semibold text-[var(--cg-text)]";
 
   return (
-    <Card className={`${cardClass} flex flex-row items-center gap-4 shadow-sm`}>
+    <Card className={`${cardClass} flex h-full flex-row items-center gap-3 shadow-sm`}>
       {icon && (
-        <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--cg-background)] text-[var(--cg-primary)]">
+        <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--cg-background)] text-[var(--cg-primary)]">
           {icon}
         </span>
       )}
-      <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex min-w-0 flex-col gap-1">
         <div className={valueClass}>{value}</div>
         <div className="text-sm font-medium text-[var(--cg-muted)]">{label}</div>
       </div>
@@ -115,6 +115,8 @@ export interface CampaignCardProps {
   note?: string;
   actionLabel?: string;
   onAction?: () => void;
+  actions?: ReactNode;
+  aligned?: boolean;
   children?: ReactNode;
 }
 
@@ -129,29 +131,57 @@ export function CampaignCard({
   note,
   actionLabel,
   onAction,
+  actions,
+  aligned = false,
   children,
 }: CampaignCardProps) {
-  return (
-    <Card role="article" className={`${cardClass} flex min-w-0 flex-col gap-3 wrap-anywhere`}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <strong className="min-w-0 text-lg leading-snug text-[var(--cg-text)]">{title}</strong>
-        <Chip size="sm" variant="soft" color={statusColor[status]}>
+  const facts = (note || location || date || offer || budget) && (
+    <div className="row-start-3 flex min-w-0 flex-col gap-3">
+      {note && (
+        <p className="text-sm text-[var(--cg-text)]">
+          <span className="font-medium">Needs</span> {note}
+        </p>
+      )}
+      <CampaignMetadata location={location} date={date} offer={offer} budget={budget} />
+    </div>
+  );
+  const controls = (actions || (actionLabel && onAction)) && (
+    <div className="row-start-4 flex flex-wrap items-center gap-2">
+      {actionLabel && onAction && (
+        <AppButton variant="secondary" className="self-start" onPress={onAction}>
+          {actionLabel}
+        </AppButton>
+      )}
+      {actions}
+    </div>
+  );
+  const body = (
+    <>
+      <div className="row-start-1 flex items-start gap-3">
+        <strong className="min-w-0 flex-1 text-lg leading-snug font-semibold text-[var(--cg-text)]">{title}</strong>
+        <Chip size="sm" variant="soft" color={statusColor[status]} className="shrink-0">
           {status}
         </Chip>
       </div>
-      <p className="text-sm">{description}</p>
-      {note && <p className="text-sm">{note}</p>}
-      <CampaignMetadata location={location} date={date} offer={offer} budget={budget} />
-      {((actionLabel && onAction) || children) && (
-        <div className="mt-auto flex min-w-0 flex-col gap-3">
-          {actionLabel && onAction && (
-            <AppButton variant="secondary" className="self-start" onPress={onAction}>
-              {actionLabel}
-            </AppButton>
-          )}
-          {children}
-        </div>
-      )}
+      <p className="row-start-2 text-sm leading-6 text-[var(--cg-muted)]">{description}</p>
+      {facts}
+      {controls}
+    </>
+  );
+
+  if (aligned) {
+    return (
+      <article className="cg-campaign-card wrap-anywhere">
+        <div className="cg-campaign-face">{body}</div>
+        <div className="cg-campaign-panel">{children}</div>
+      </article>
+    );
+  }
+
+  return (
+    <Card role="article" className={`${cardClass} flex min-w-0 flex-col gap-3 wrap-anywhere`}>
+      {body}
+      {children}
     </Card>
   );
 }
@@ -239,10 +269,10 @@ export function OpportunityCard({
   const businessClass = "flex w-fit max-w-full items-center gap-2 rounded-lg text-sm font-medium text-[var(--cg-primary-dark)]";
 
   return (
-    <article className="flex min-w-0 flex-col gap-3 rounded-2xl border border-[var(--cg-border)] bg-white p-4 shadow-sm">
-      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+    <article className="flex h-full min-w-0 flex-col gap-3 rounded-2xl border border-[var(--cg-border)] bg-white p-4 shadow-sm">
+      <div className="flex items-start gap-3">
         <Heading className="min-w-0 flex-1 wrap-anywhere text-lg leading-snug font-semibold text-[var(--cg-text)]">{title}</Heading>
-        {offer && <CompensationBadge offer={offer} />}
+        {offer && <span className="shrink-0"><CompensationBadge offer={offer} /></span>}
       </div>
       {businessLink ? (
         <Link {...businessLink} className={`${businessClass} cg-focus no-underline hover:underline`}>{business}</Link>

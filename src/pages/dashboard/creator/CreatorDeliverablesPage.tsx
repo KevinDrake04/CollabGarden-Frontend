@@ -88,7 +88,7 @@ export default function CreatorDeliverablesPage() {
         <h1 className={`mt-3 ${titleClass}`}>
           Deliverables
         </h1>
-        <p className="mt-2 text-base text-[var(--cg-muted)]">
+        <p className="mt-2 text-sm leading-6 text-[var(--cg-muted)]">
           Create and submit deliverables for your campaigns.
         </p>
       </div>
@@ -454,24 +454,25 @@ function CreatorWorkspace({
       {available.length > 0 && (
         <section className="flex flex-col gap-3">
           <h2 className={headingClass}>Campaigns ({available.length})</h2>
-          {available.map((entry) => {
-            const campaignStatus = campaignStatusChip(entry.campaign.status);
-            const campaignName = entry.campaign.name.trim() || `Campaign #${entry.campaign.campaign_id}`;
-            return (
-            <article
-              key={entry.campaign.campaign_id}
-              className="rounded-2xl border border-[var(--cg-border)] bg-white p-5"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <h3 className="min-w-0 break-words font-semibold">{campaignName}</h3>
-                <Chip size="sm" variant="soft" color={campaignStatus.color}>
-                  {campaignStatus.label}
-                </Chip>
-              </div>
-              {entry.campaign.description && <p className="mt-1 text-sm">{entry.campaign.description}</p>}
-            </article>
-            );
-          })}
+          <ul className="divide-y divide-[var(--cg-border)] overflow-hidden rounded-2xl border border-[var(--cg-border)] bg-white">
+            {available.map((entry) => {
+              const campaignStatus = campaignStatusChip(entry.campaign.status);
+              const campaignName = entry.campaign.name.trim() || `Campaign #${entry.campaign.campaign_id}`;
+              return (
+                <li key={entry.campaign.campaign_id} className="flex items-start gap-3 px-4 py-3">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="wrap-anywhere text-lg leading-snug font-semibold text-[var(--cg-text)]">{campaignName}</h3>
+                    {entry.campaign.description && (
+                      <p className="mt-1 text-sm leading-6 wrap-anywhere text-[var(--cg-muted)]">{entry.campaign.description}</p>
+                    )}
+                  </div>
+                  <Chip size="sm" variant="soft" color={campaignStatus.color} className="shrink-0">
+                    {campaignStatus.label}
+                  </Chip>
+                </li>
+              );
+            })}
+          </ul>
         </section>
       )}
 
@@ -604,6 +605,7 @@ function StatusGroups({
               return (
                 <DeliverableCard
                   key={deliverable.deliverable_id}
+                  emphasis={deliverable.status === "revision_requested" ? "warning" : undefined}
                   deliverable={toDeliverableSummary(
                     deliverable,
                     campaignName,
@@ -614,7 +616,7 @@ function StatusGroups({
                     <DeliverableFeedback deliverable={deliverable} session={workspace.session} />
                   )}
                   {!reason && (
-                    <div className="flex flex-wrap items-center gap-2 border-t border-[var(--cg-border)] pt-3">
+                    <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-[var(--cg-border)] pt-3">
                       <AppButton
                         variant="secondary"
                         isDisabled={pending !== null}

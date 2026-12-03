@@ -47,7 +47,7 @@ export function ProfileImageField({ label, name, savedUrl, selection, disabled, 
   }
 
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
       {preview && preview.file === file ? (
         <img src={preview.url} alt={`${label} preview`} className="h-16 w-16 shrink-0 rounded-full object-cover" />
       ) : (

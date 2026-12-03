@@ -25,6 +25,7 @@ import { useVisibleRefresh } from "../../../utils/useVisibleRefresh";
 import {
   AccountCheck,
   textLinkClass,
+  sectionTitleClass,
   titleClass,
   useWorkspaceSession,
   WorkspaceAccess,
@@ -112,7 +113,20 @@ export default function CreatorDashboard() {
 
   const displayName = profile?.name.trim() || account?.displayName;
   const openCount = opportunities.status === "ready" ? opportunities.campaigns.length : null;
-  const featuredCampaigns = opportunities.status === "ready" ? opportunities.campaigns.slice(0, 3) : [];
+  const applicationStatusByCampaign = applications.load.status === "ready"
+    ? new Map(applications.load.items.map((item) => [item.campaign_id, item.status]))
+    : null;
+  const featuredCampaigns = opportunities.status === "ready"
+    ? [...opportunities.campaigns].sort((left, right) => {
+      const rank = (campaignId: number) => {
+        const status = applicationStatusByCampaign?.get(campaignId);
+        if (!status) return 0;
+        if (status === "pending") return 1;
+        return 2;
+      };
+      return rank(left.campaign_id) - rank(right.campaign_id);
+    }).slice(0, 3)
+    : [];
   const workspace = deliverables.status === "ready" && deliverables.session === session ? deliverables : null;
   const deliverableCounts = workspace && !workspace.incomplete ? deliverableStatusCounts(workspace.access) : null;
   let deliverableStatus: "loading" | "error" | "ready" = "loading";
@@ -120,18 +134,18 @@ export default function CreatorDashboard() {
   if (workspace) deliverableStatus = "ready";
 
   return (
-    <div className="flex flex-col gap-8">
-      <div className="max-w-2xl">
-        <h1 className={`break-words ${titleClass}`}>{displayName ? `Welcome, ${displayName}` : "Welcome"}</h1>
-        {profile?.description?.trim() && <p className="mt-2 text-base text-[var(--cg-muted)]">{profile.description.trim()}</p>}
-      </div>
+    <div className="flex flex-col gap-10">
+      <div className="flex flex-col gap-5">
+        <div className="max-w-2xl">
+          <h1 className={`break-words ${titleClass}`}>{displayName ? `Welcome, ${displayName}` : "Welcome"}</h1>
+          {profile?.description?.trim() && <p className="mt-2 text-sm leading-6 text-[var(--cg-muted)]">{profile.description.trim()}</p>}
+        </div>
 
-      <AccountCheck state={accountState} message={accountError} onRetry={retry} />
+        <AccountCheck state={accountState} message={accountError} onRetry={retry} />
 
-      {ready && (
-        <>
-          <section aria-label="Overview">
-            <div className="grid gap-3 md:grid-cols-3 md:gap-4">
+        {ready && (
+          <section aria-label="Summary">
+            <div className="grid gap-3 sm:grid-cols-3">
               <DashboardStatCard
                 label="Open campaigns"
                 value={openCount ?? "-"}
@@ -149,22 +163,32 @@ export default function CreatorDashboard() {
               />
             </div>
           </section>
+        )}
+      </div>
 
+      {ready && (
+        <div className="flex flex-col gap-8">
           <section aria-label="My applications" className="flex flex-col gap-3">
-            <h2 className="text-xl font-semibold text-[var(--cg-primary-dark)]">My applications</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className={sectionTitleClass}>My applications</h2>
+              <Link to="/dashboard/creator/opportunities" className={textLinkClass}>
+                View applications
+              </Link>
+            </div>
             <CreatorApplicationFeedback applications={applications} />
             {applications.load.status === "ready" && (
               <CreatorApplicationHistory
                 items={applications.load.items}
                 focus={["pending", "accepted"]}
                 limit={3}
+                moreHref="/dashboard/creator/opportunities"
               />
             )}
           </section>
 
-          <section className="flex flex-col gap-4">
+          <section className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-xl font-semibold text-[var(--cg-primary-dark)]">Opportunities</h2>
+              <h2 className={sectionTitleClass}>Opportunities</h2>
               <Link to="/dashboard/creator/opportunities" className={textLinkClass}>
                 View opportunities
               </Link>
@@ -197,7 +221,7 @@ export default function CreatorDashboard() {
             )}
           </section>
 
-          <section>
+          <section className="flex flex-col gap-3">
             <DeliverableOverview
               title="My Deliverables"
               status={deliverableStatus}
@@ -212,7 +236,7 @@ export default function CreatorDashboard() {
               priority={["revision_requested", "draft", "submitted", "approved"]}
             />
           </section>
-        </>
+        </div>
       )}
     </div>
   );

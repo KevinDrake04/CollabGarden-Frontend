@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
+import { Chip } from "@heroui/react";
 import { Pencil } from "lucide-react";
-import { AppAvatar, AppButton, AppNotice } from "../../../components";
+import { AppAvatar, AppButton, AppNotice, CreatorProfileLinks } from "../../../components";
 import {
   saveCreatorProfile,
   type CreatorProfile,
@@ -10,6 +11,7 @@ import {
   type CreatorSave,
 } from "../../../api/creatorProfile";
 import { ApiError, countyNameForId, loadCreator, loadCounties, readCounties } from "../../../api/directory";
+import { isPublicHttpUrl } from "../../../utils/profileUrl";
 import { ProfileRequestError } from "../../../api/profileRequest";
 import { expireSession, isCurrentSession, type Session } from "../../auth/session";
 import { loadOwnProfile, publishOwnProfile, readCachedOwnProfile } from "../../auth/workspaceProfile";
@@ -25,7 +27,7 @@ import {
   WorkspaceAccess,
 } from "../shared/workspaceSession";
 
-const panelClass = "max-w-2xl rounded-2xl border border-[var(--cg-border)] bg-white p-6 shadow-sm";
+const panelClass = "w-full max-w-3xl rounded-2xl border border-[var(--cg-border)] bg-white p-5 shadow-sm sm:p-6";
 
 export default function CreatorAccountPage() {
   const { session, account, accountState, accountError, retry } = useWorkspaceSession();
@@ -163,14 +165,21 @@ function CreatorAccount({ session, accountName, creatorId }: { session: Session;
       )}
       {profile && (
         <section className={panelClass}>
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 items-center gap-4">
               <AppAvatar name={displayName || session.email} imageUrl={profile.photo_url ?? undefined} size="lg" />
               <div className="min-w-0">
                 <h2 className="break-words text-xl font-semibold text-[var(--cg-primary-dark)]">
                   {displayName || "Creator"}
                 </h2>
-                <p className="text-sm text-[var(--cg-muted)]">Creator account</p>
+                <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-[var(--cg-muted)]">
+                  <span>Creator account</span>
+                  {profile.status === "pending" && (
+                    <Chip size="sm" variant="soft" color="warning" className="bg-[var(--cg-warning-bg)] text-[var(--cg-warning-fg)]">
+                      Pending approval
+                    </Chip>
+                  )}
+                </p>
               </div>
             </div>
             {!editing && (
@@ -194,9 +203,6 @@ function CreatorAccount({ session, accountName, creatorId }: { session: Session;
               <AppNotice tone="success" message="Profile changes were saved." onClose={() => setNotice(false)} />
             </div>
           )}
-          {profile.status === "pending" && (
-            <p className="mt-4 text-sm text-[var(--cg-muted)]">Pending approval</p>
-          )}
           {editing ? (
             <CreatorProfileForm
               email={session.email}
@@ -207,7 +213,7 @@ function CreatorAccount({ session, accountName, creatorId }: { session: Session;
             />
           ) : (
             <>
-              <dl className="mt-6 grid gap-4 sm:grid-cols-2">
+              <dl className="mt-6 grid gap-x-8 gap-y-4 sm:grid-cols-2">
                 <AccountField label="Email">{session.email}</AccountField>
                 {displayName && <AccountField label="Name">{displayName}</AccountField>}
                 {profile.niche && <AccountField label="Niche">{profile.niche}</AccountField>}
@@ -228,6 +234,38 @@ function CreatorAccount({ session, accountName, creatorId }: { session: Session;
                   </div>
                 )}
               </dl>
+              {(profile.social_links.length > 0 || profile.sample_posts.length > 0) && (
+                <div className="mt-6 flex flex-col gap-5 border-t border-[var(--cg-border)] pt-5">
+                  {profile.social_links.length > 0 && (
+                    <div>
+                      <h3 className="text-sm font-medium text-[var(--cg-text)]">Social media profiles</h3>
+                      <CreatorProfileLinks links={profile.social_links} />
+                    </div>
+                  )}
+                  {profile.sample_posts.length > 0 && (
+                    <div>
+                      <h3 className="text-sm font-medium text-[var(--cg-text)]">Sample posts</h3>
+                      <ul className="mt-2 flex flex-col gap-2">
+                        {profile.sample_posts.map((post) => {
+                          const label = post.caption?.trim() || post.url;
+                          const href = isPublicHttpUrl(post.url) ? post.url : null;
+                          return (
+                            <li key={post.post_id} className="min-w-0 text-sm">
+                              {href ? (
+                                <a href={href} target="_blank" rel="noopener noreferrer" className={`wrap-anywhere ${textLinkClass}`}>
+                                  {label}
+                                </a>
+                              ) : (
+                                <span className="wrap-anywhere text-[var(--cg-text)]">{label}</span>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
               {(publiclyListed === false || (publicId == null && profile.status !== "pending")) && (
                 <p className="mt-4 text-sm text-[var(--cg-muted)]">
                   A public profile is not listed yet. You can still update this account here.
