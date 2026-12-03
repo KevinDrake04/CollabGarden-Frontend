@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Pencil } from "lucide-react";
 import { AppAvatar, AppButton, AppNotice } from "../../../components";
@@ -15,6 +15,7 @@ import { expireSession, isCurrentSession, type Session } from "../../auth/sessio
 import { loadOwnProfile, publishOwnProfile, readCachedOwnProfile } from "../../auth/workspaceProfile";
 import { CreatorProfileForm } from "./CreatorProfileForm";
 import { useProfileSave } from "../shared/useProfileSave";
+import { useVisibleRefresh } from "../../../utils/useVisibleRefresh";
 import {
   AccountCheck,
   AccountField,
@@ -68,7 +69,11 @@ function CreatorAccount({ session, accountName, creatorId }: { session: Session;
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState(false);
+  const editingRef = useRef(editing);
+  const savedRevision = useRef(0);
+  editingRef.current = editing;
   const save = useProfileSave<CreatorSave["saved"]>(session, null, ({ profile: saved }, complete) => {
+    savedRevision.current += 1;
     setProfile(saved);
     publishOwnProfile(session, "creator", saved);
     if (complete) {
@@ -108,6 +113,19 @@ function CreatorAccount({ session, accountName, creatorId }: { session: Session;
     });
     return () => controller.abort();
   }, [token, attempt, creatorId]);
+
+  useVisibleRefresh(async (signal) => {
+    if (editingRef.current || !profile) return;
+    const seen = savedRevision.current;
+    try {
+      const own = await loadOwnProfile(session, "creator", true);
+      if (signal.aborted || !isCurrentSession(session) || editingRef.current || seen !== savedRevision.current) return;
+      if (creatorId != null && own.creator_id !== creatorId) return;
+      setProfile(own);
+    } catch (error: unknown) {
+      if (error instanceof ProfileRequestError && error.status === 401) expireSession(session);
+    }
+  }, profile != null && !editing);
 
   const publicId = profile?.status === "approved" ? profile.creator_id : null;
   useEffect(() => {

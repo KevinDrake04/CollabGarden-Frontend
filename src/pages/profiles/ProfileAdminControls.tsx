@@ -25,6 +25,7 @@ import {
   verifySession,
   type Session,
 } from "../auth/session";
+import { useVisibleRefresh } from "../../utils/useVisibleRefresh";
 
 const statuses: AccountStatus[] = ["pending", "approved", "suspended"];
 
@@ -129,6 +130,8 @@ export function ProfileAdminControls({
   const [attempt, setAttempt] = useState(0);
   const generation = useRef(0);
   const sending = useRef(false);
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
 
   useEffect(() => {
     const gen = ++generation.current;
@@ -220,6 +223,24 @@ export function ProfileAdminControls({
   const pendingAction = account && pending && choices(account.status).includes(pending)
     ? actionFor(account.status, pending, name)
     : null;
+
+  useVisibleRefresh(async (signal) => {
+    if (sending.current || pendingRef.current != null) return;
+    const stored = readSession();
+    if (!stored || stored.role !== "admin" || !isCurrentSession(stored) || !stored.accessToken.trim()) return;
+    const seen = generation.current;
+    try {
+      const next = await findAccount(stored.accessToken, accountType, accountId, signal);
+      if (signal.aborted || seen !== generation.current || sending.current || pendingRef.current != null) return;
+      const scope = { tokenKey: sessionKey(stored), accountType, accountId };
+      setView(next && sameAccount(next, accountType, accountId)
+        ? { phase: "ready", ...scope, account: next }
+        : { phase: "missing", ...scope });
+    } catch (error: unknown) {
+      if (signal.aborted || seen !== generation.current) return;
+      if (error instanceof AdminApiError && error.status === 401) expireSession();
+    }
+  }, shown?.phase === "ready" && !busy && pending == null);
 
   function ask(status: AccountStatus) {
     if (sending.current || busy || !account || !choices(account.status).includes(status)) return;

@@ -17,6 +17,7 @@ import { countyLabel } from "../shared/campaignLabels";
 import { accountBusinessIds, BusinessSwitcher, useBusinessNames, useSelectedBusiness } from "../shared/selectedBusiness";
 import { BusinessProfileForm } from "./BusinessProfileForm";
 import { useProfileSave } from "../shared/useProfileSave";
+import { useVisibleRefresh } from "../../../utils/useVisibleRefresh";
 import {
   AccountCheck,
   AccountField,
@@ -62,6 +63,9 @@ function BusinessAccount({ session }: { session: Session }) {
   const [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState(false);
+  const editingRef = useRef(editing);
+  const savedRevision = useRef(0);
+  editingRef.current = editing;
   const refreshOwnOnReturn = useRef(false);
   const ownLoaded = own !== undefined;
   const ownId = own?.business_id;
@@ -104,9 +108,22 @@ function BusinessAccount({ session }: { session: Session }) {
     return () => controller.abort();
   }, [token, attempt]);
 
+  useVisibleRefresh(async (signal) => {
+    if (editingRef.current || !own) return;
+    const seen = savedRevision.current;
+    try {
+      const profile = await loadOwnProfile(session, "business", true);
+      if (signal.aborted || !isCurrentSession(session) || editingRef.current || seen !== savedRevision.current) return;
+      setOwn(profile);
+    } catch (error: unknown) {
+      if (error instanceof ProfileRequestError && error.status === 401) expireSession(session);
+    }
+  }, own != null && !editing);
+
   const canEdit = own != null && selected === own.business_id;
   const checkPublic = selected != null && (!canEdit || own.status === "approved");
   const save = useProfileSave<BusinessSave["saved"]>(session, selected, ({ profile: saved }, complete) => {
+    savedRevision.current += 1;
     setOwn(saved);
     publishOwnProfile(session, "business", saved);
     if (complete) {

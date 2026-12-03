@@ -23,6 +23,7 @@ import {
   expireSession, isCurrentSession, readVerifiedAccount, sameSessionIdentity, useVerifiedAccount, watchSession, type Session,
 } from "../auth/session";
 import { CategoryTabs } from "../dashboard/shared/CategoryTabs";
+import { useVisibleRefresh } from "../../utils/useVisibleRefresh";
 import { ApplicationStatusChip } from "./ApplicationStatus";
 
 type ApplicationLoad =
@@ -77,6 +78,7 @@ function setMutation(scope: MutationScope, campaignId: number, mutation?: Applic
 export function useCreatorApplications(session: Session | null) {
   const [result, setResult] = useState<{ session: Session; load: ApplicationLoad } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const request = useRef<AbortController | null>(null);
   const creatorId = useVerifiedAccount(session)?.creatorId ?? null;
   const mutations = useSyncExternalStore(subscribeToMutations, () =>
     mutationScope && sameSessionIdentity(mutationScope.session, session) ? mutationScope.campaigns : emptyMutations);
@@ -132,17 +134,34 @@ export function useCreatorApplications(session: Session | null) {
 
   useEffect(() => {
     if (!session) {
+      request.current?.abort();
+      request.current = null;
       setResult(null);
       return;
     }
+    request.current?.abort();
     const controller = new AbortController();
+    request.current = controller;
     reload(controller.signal).catch((error: unknown) => {
       if (controller.signal.aborted || !isCurrentSession(session)) return;
       const message = error instanceof CampaignApiError ? error.message : "Couldn't load your applications.";
       setResult({ session, load: { status: "error", message } });
+    }).finally(() => {
+      if (request.current === controller) request.current = null;
     });
     return () => controller.abort();
   }, [session, reload, attempt]);
+
+  useVisibleRefresh((signal) => {
+    const paused = [...mutations.values()].some((mutation) =>
+      mutation.phase === "submitting" || mutation.phase === "checking");
+    if (!session || paused || (request.current && !request.current.signal.aborted)) return;
+    const controller = new AbortController();
+    request.current = controller;
+    return reload(AbortSignal.any([signal, controller.signal])).finally(() => {
+      if (request.current === controller) request.current = null;
+    });
+  }, session != null);
 
   return {
     load, mutations, reload,

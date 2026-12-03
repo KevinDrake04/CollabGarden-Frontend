@@ -12,6 +12,7 @@ import {
 import { AppAvatar, AppButton, AppNotice, LoadingSkeleton } from "../../../components";
 import { expireSession, isCurrentSession, type Session } from "../../auth/session";
 import { ApplicationStatusChip } from "../../campaigns/ApplicationStatus";
+import { useVisibleRefresh } from "../../../utils/useVisibleRefresh";
 import { textLinkClass } from "../shared/workspaceSession";
 
 type Load<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; items: T[] };
@@ -25,21 +26,24 @@ function getErrorMessage(error: unknown, fallback: string, session: Session) {
 }
 
 export function CampaignApplications({ campaignId, session }: { campaignId: number; session: Session }) {
-  const [opened, setOpened] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
 
   return (
     <details className="border-t border-[var(--cg-border)] pt-3" onToggle={(event) => {
-      if (event.currentTarget.open) setOpened(true);
+      const next = event.currentTarget.open;
+      setOpen(next);
+      if (next) setMounted(true);
     }}>
       <summary className="w-fit cursor-pointer rounded-sm py-2 text-sm font-semibold text-[var(--cg-primary-dark)]">
         Applications and creators
       </summary>
-      {opened && <CampaignApplicationPanel campaignId={campaignId} session={session} />}
+      {mounted && <CampaignApplicationPanel campaignId={campaignId} session={session} active={open} />}
     </details>
   );
 }
 
-function CampaignApplicationPanel({ campaignId, session }: { campaignId: number; session: Session }) {
+function CampaignApplicationPanel({ campaignId, session, active }: { campaignId: number; session: Session; active: boolean }) {
   const [applications, setApplications] = useState<Load<CampaignApplication>>({ status: "loading" });
   const [creators, setCreators] = useState<Load<CampaignCreator>>({ status: "loading" });
   const [applicationAttempt, setApplicationAttempt] = useState(0);
@@ -48,11 +52,15 @@ function CampaignApplicationPanel({ campaignId, session }: { campaignId: number;
   const [decisionError, setDecisionError] = useState<{ id: number; message: string } | null>(null);
   const unconfirmed = useRef<{ id: number; message: string } | null>(null);
   const deciding = useRef(false);
+  const stamp = useRef(0);
+  const request = useRef<AbortController | null>(null);
 
-  const loadApplications = useCallback(async (signal?: AbortSignal) => {
+  const loadApplications = useCallback(async (signal?: AbortSignal, background = false) => {
+    const seen = stamp.current;
     try {
       const items = await listCampaignApplications(campaignId, session.accessToken, signal);
       if (signal?.aborted || !isCurrentSession(session)) return;
+      if (background && seen !== stamp.current) return;
       const decision = unconfirmed.current;
       if (decision) {
         const updated = items.find((item) => item.application_id === decision.id);
@@ -63,35 +71,71 @@ function CampaignApplicationPanel({ campaignId, session }: { campaignId: number;
       setApplications({ status: "ready", items });
     } catch (error) {
       if (signal?.aborted || !isCurrentSession(session)) return;
+      if (error instanceof CampaignApiError && error.status === 401) {
+        expireSession(session);
+        return;
+      }
+      if (background) return;
       const fallback = unconfirmed.current ? "Couldn't verify the application status." : "Couldn't load applications.";
       setApplications({ status: "error", message: getErrorMessage(error, fallback, session) });
     }
   }, [campaignId, session]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadApplications(controller.signal);
-    return () => controller.abort();
-  }, [loadApplications, applicationAttempt]);
+  const loadCreators = useCallback(async (signal?: AbortSignal, background = false) => {
+    const seen = stamp.current;
+    if (!background) setCreators({ status: "loading" });
+    try {
+      const items = await listCampaignCreators(campaignId, session.accessToken, signal);
+      if (signal?.aborted || !isCurrentSession(session)) return;
+      if (background && seen !== stamp.current) return;
+      setCreators({ status: "ready", items });
+    } catch (error: unknown) {
+      if (signal?.aborted || !isCurrentSession(session)) return;
+      if (error instanceof CampaignApiError && error.status === 401) {
+        expireSession(session);
+        return;
+      }
+      if (background) return;
+      setCreators({ status: "error", message: getErrorMessage(error, "Couldn't load assigned creators.", session) });
+    }
+  }, [campaignId, session]);
 
   useEffect(() => {
+    if (!active || deciding.current || unconfirmed.current) return;
     const controller = new AbortController();
-    setCreators({ status: "loading" });
-    listCampaignCreators(campaignId, session.accessToken, controller.signal)
-      .then((items) => {
-        if (!controller.signal.aborted && isCurrentSession(session)) setCreators({ status: "ready", items });
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted || !isCurrentSession(session)) return;
-        setCreators({ status: "error", message: getErrorMessage(error, "Couldn't load assigned creators.", session) });
-      });
+    request.current?.abort();
+    request.current = controller;
+    void loadApplications(controller.signal, applications.status === "ready").finally(() => {
+      if (request.current === controller) request.current = null;
+    });
     return () => controller.abort();
-  }, [campaignId, session, creatorAttempt]);
+  }, [loadApplications, applicationAttempt, active]);
+
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    void loadCreators(controller.signal, creators.status === "ready");
+    return () => controller.abort();
+  }, [loadCreators, creatorAttempt, active]);
+
+  useVisibleRefresh((signal) => {
+    if (deciding.current || unconfirmed.current || saving || (request.current && !request.current.signal.aborted)) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const linked = AbortSignal.any([signal, controller.signal]);
+    return Promise.all([
+      loadApplications(linked, true),
+      loadCreators(linked, true),
+    ]).finally(() => {
+      if (request.current === controller) request.current = null;
+    });
+  }, active);
 
   async function decide(application: CampaignApplication, decision: "accept" | "reject") {
     if (deciding.current || unconfirmed.current || applications.status !== "ready" ||
         application.status !== "pending" || !isCurrentSession(session)) return;
     deciding.current = true;
+    stamp.current += 1;
     const id = application.application_id;
     setSaving({ id, decision });
     setDecisionError(null);
@@ -115,6 +159,7 @@ function CampaignApplicationPanel({ campaignId, session }: { campaignId: number;
         setDecisionError({ id, message });
       }
     } finally {
+      stamp.current += 1;
       deciding.current = false;
       setSaving(null);
     }

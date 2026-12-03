@@ -82,6 +82,7 @@ import {
 } from "../auth/session";
 import { AdminMessages } from "./AdminMessages";
 import { useAdminData, type Resource } from "./useAdminData";
+import { useVisibleRefresh } from "../../utils/useVisibleRefresh";
 
 function shownCount(status: Resource<unknown>["status"], count: number) {
   return status === "ready" ? count : "-";
@@ -409,6 +410,11 @@ export default function AdminDashboardPage() {
     campaignActive,
     campaignQuery,
   });
+  const accountActivityVisible = section === "overview" || section === "approvals" || section === "accounts";
+  useVisibleRefresh(
+    (signal) => data.refreshAccounts(signal),
+    adminSession != null && preview == null && accountActivityVisible && pending == null && !busy,
+  );
 
   const showData = preview != null || adminSession != null;
   const canManageAccounts = adminSession != null && preview == null && data.accounts.status === "ready" && !busy;
