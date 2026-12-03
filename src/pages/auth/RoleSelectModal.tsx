@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { Modal } from "@heroui/react";
 import { Camera, Check, Store, X, type LucideIcon } from "lucide-react";
 import { AppButton } from "../../components";
-import { authCardClass } from "./AuthFrame";
+import { authCardClass, authHeadingClass } from "./AuthFrame";
 
 export type SignupRole = "business" | "creator";
 
@@ -16,13 +16,13 @@ const signupRoles: {
   {
     id: "business",
     title: "Business",
-    description: "Find and collaborate with local creators.",
+    description: "Find local creators, post a campaign, and review the work.",
     icon: Store,
   },
   {
     id: "creator",
     title: "Creator",
-    description: "Connect with businesses and discover opportunities.",
+    description: "Get found nearby, apply to open campaigns, and deliver the work.",
     icon: Camera,
   },
 ];
@@ -30,6 +30,10 @@ const signupRoles: {
 export function parseSignupRole(value: string | null): SignupRole | null {
   if (value === "business" || value === "creator") return value;
   return null;
+}
+
+export function signupRoleSummary(role: SignupRole) {
+  return signupRoles.find((option) => option.id === role)?.description ?? "";
 }
 
 export function RoleOptions({
@@ -56,33 +60,33 @@ export function RoleOptions({
             role="radio"
             aria-checked={isSelected}
             onClick={() => onSelect(option.id)}
-            className={`flex cursor-pointer items-center gap-3 rounded-2xl border p-4 text-left ${
+            className={`cg-focus flex h-full cursor-pointer items-start gap-3 rounded-xl border p-4 text-left ${
               isSelected
                 ? "border-[var(--cg-primary)] bg-[var(--cg-background)]"
-                : "border-[var(--cg-border)] bg-white hover:bg-[var(--cg-background)]"
+                : "border-[var(--cg-border)] bg-[var(--cg-public)] hover:border-[var(--cg-primary)]"
             }`}
           >
             <span
-              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+              className={`inline-flex size-10 shrink-0 items-center justify-center rounded-xl ${
                 isSelected
                   ? "bg-[var(--cg-primary)] text-white"
-                  : "bg-[var(--cg-background)] text-[var(--cg-primary)]"
+                  : "bg-white text-[var(--cg-primary)]"
               }`}
             >
               <Icon size={18} aria-hidden="true" />
             </span>
-            <span className="min-w-0">
+            <span className="min-w-0 flex-1">
               <span className="block font-semibold text-[var(--cg-primary-dark)]">
                 {option.title}
               </span>
-              <span className="mt-1 block text-sm text-[var(--cg-muted)]">
+              <span className="mt-1 block text-sm leading-5 text-[var(--cg-muted)]">
                 {option.description}
               </span>
             </span>
             {isSelected && (
               <Check
                 size={18}
-                className="ml-auto shrink-0 text-[var(--cg-primary)]"
+                className="mt-0.5 shrink-0 text-[var(--cg-primary)]"
                 aria-hidden="true"
               />
             )}
@@ -104,9 +108,7 @@ export function RolePrompt({
 
   return (
     <div className={authCardClass}>
-      <h1 className="text-3xl font-bold tracking-tight text-balance text-[var(--cg-primary-dark)] md:text-4xl">
-        How would you like to join CollabGarden?
-      </h1>
+      <h1 className={authHeadingClass}>How would you like to join CollabGarden?</h1>
       <div className="mt-6">
         <RoleOptions selected={role} onSelect={setRole} />
       </div>

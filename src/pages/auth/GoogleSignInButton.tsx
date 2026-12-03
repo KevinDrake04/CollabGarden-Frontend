@@ -43,7 +43,7 @@ export function GoogleSignInButton({
       <AppButton
         type="button"
         variant="secondary"
-        className="mt-4 w-full gap-2 border border-[var(--cg-border)] bg-white text-[var(--cg-primary-dark)]"
+        className="mt-4 h-auto min-h-10 w-full gap-2 whitespace-normal border border-[var(--cg-border)] bg-white text-[var(--cg-primary-dark)]"
         isDisabled={isDisabled || starting}
         onPress={onPress}
       >

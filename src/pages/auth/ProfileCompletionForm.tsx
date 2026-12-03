@@ -106,39 +106,41 @@ export function ProfileCompletionForm({
   }
 
   return (
-    <form noValidate onSubmit={finish} className="mt-6 flex flex-col gap-4">
-      <AppInput
-        label={isBusiness ? "Business Name" : "Display Name"}
-        name={isBusiness ? "businessName" : "displayName"}
-        placeholder={isBusiness ? "Garden Cafe" : "Alex Rivera"}
-        value={name}
-        onChange={(value) => {
-          onDraftChange({ ...draft, name: value });
-          setNameError("");
-        }}
-        error={nameError}
-        disabled={submitting}
-        required
-      />
-      <AppCountySelect
-        label="County"
-        name="county"
-        value={countyId}
-        onChange={(value) => onDraftChange({ ...draft, countyId: value })}
-        options={availableCounties.map((county) => ({
-          value: String(county.county_id),
-          label: county.name,
-        }))}
-        placeholder="Select a county"
-        disabled={submitting || typeof counties === "string"}
-        helper={
-          counties === "loading"
-            ? "Loading counties..."
-            : counties === "error"
-              ? "Counties could not be loaded. You can continue without one."
-              : "Optional."
-        }
-      />
+    <form noValidate onSubmit={finish} className="mt-6 flex flex-col gap-6">
+      <div className="flex flex-col gap-4">
+        <AppInput
+          label={isBusiness ? "Business Name" : "Display Name"}
+          name={isBusiness ? "businessName" : "displayName"}
+          placeholder={isBusiness ? "Garden Cafe" : "Alex Rivera"}
+          value={name}
+          onChange={(value) => {
+            onDraftChange({ ...draft, name: value });
+            setNameError("");
+          }}
+          error={nameError}
+          disabled={submitting}
+          required
+        />
+        <AppCountySelect
+          label="County"
+          name="county"
+          value={countyId}
+          onChange={(value) => onDraftChange({ ...draft, countyId: value })}
+          options={availableCounties.map((county) => ({
+            value: String(county.county_id),
+            label: county.name,
+          }))}
+          placeholder="Select a county"
+          disabled={submitting || typeof counties === "string"}
+          helper={
+            counties === "loading"
+              ? "Loading counties..."
+              : counties === "error"
+                ? "Counties could not be loaded. You can continue without one."
+                : "Optional."
+          }
+        />
+      </div>
       {!isBusiness && (
         <CreatorSocialLinks
           links={links}
@@ -150,18 +152,22 @@ export function ProfileCompletionForm({
           error={socialError}
         />
       )}
-      <p className="m-0 text-sm text-[var(--cg-muted)]">
-        Profiles need approval before they appear in the public directory.
-      </p>
-      <LegalConsent
-        checked={agreed}
-        disabled={submitting}
-        error={consentError}
-        onChange={(value) => {
-          onDraftChange({ ...draft, agreed: value });
-          if (value) setConsentError("");
-        }}
-      />
+      <div className="flex flex-col gap-3">
+        <p className="m-0 text-sm leading-6 text-[var(--cg-muted)]">
+          Profiles need approval before they appear in the public directory.
+        </p>
+        <div className="rounded-xl bg-[var(--cg-public)] px-3 py-3 sm:px-4">
+          <LegalConsent
+            checked={agreed}
+            disabled={submitting}
+            error={consentError}
+            onChange={(value) => {
+              onDraftChange({ ...draft, agreed: value });
+              if (value) setConsentError("");
+            }}
+          />
+        </div>
+      </div>
       {errorMessage && <AppNotice tone="error" message={errorMessage} />}
       {children}
     </form>

@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { AppButton } from "../../components";
-import { AuthReturnLink, authCardClass } from "./AuthFrame";
+import { AuthReturnLink, authCardClass, authHeadingClass, authLeadClass } from "./AuthFrame";
 import type { GoogleEntry } from "./googleAuth";
 import {
   emptyProfileDraft,
@@ -48,8 +48,8 @@ export function GoogleOnboarding({
   if (submission.status === "pending") {
     return (
       <div className={authCardClass}>
-        <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">Pending approval</h1>
-        <p role="status" className="mt-2 text-sm">Your profile was submitted for review.</p>
+        <h1 className={authHeadingClass}>Pending approval</h1>
+        <p role="status" className={authLeadClass}>Your profile was submitted for review.</p>
         <AuthReturnLink to="/login" />
       </div>
     );
@@ -65,7 +65,7 @@ export function GoogleOnboarding({
 
   return (
     <div className={authCardClass}>
-      <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">
+      <h1 className={authHeadingClass}>
         {role === "business" ? "Complete your business profile" : "Complete your creator profile"}
       </h1>
       <ProfileCompletionForm

@@ -4,7 +4,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { InputGroup, Label, TextField } from "@heroui/react";
 import { AppButton, AppInput, AppNotice } from "../../components";
 import { AuthError, login } from "../../api/auth";
-import { AuthFrame, authCardClass } from "./AuthFrame";
+import { AuthFrame, authCardClass, authHeadingClass, authLeadClass } from "./AuthFrame";
 import { GoogleSignInButton } from "./GoogleSignInButton";
 import {
   clearSession,
@@ -79,10 +79,8 @@ export default function LoginPage() {
   return (
     <AuthFrame>
       <form onSubmit={onSubmit} className={authCardClass}>
-        <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">
-          Welcome back
-        </h1>
-        <p className="mt-2 text-sm">Log in to continue with CollabGarden.</p>
+        <h1 className={authHeadingClass}>Welcome back</h1>
+        <p className={authLeadClass}>Log in to continue with CollabGarden.</p>
 
         {expiredNotice && (
           <div className="mt-4">
@@ -131,7 +129,7 @@ export default function LoginPage() {
               <InputGroup.Suffix>
                 <button
                   type="button"
-                  className="inline-flex items-center text-[var(--cg-muted)]"
+                  className="cg-focus inline-flex items-center rounded-md text-[var(--cg-muted)]"
                   aria-label={showPassword ? "Hide password" : "Show password"}
                   aria-pressed={showPassword}
                   onClick={() => setShowPassword((current) => !current)}
@@ -167,7 +165,7 @@ export default function LoginPage() {
           Need an account?{" "}
           <Link
             to="/signup"
-            className="font-semibold text-[var(--cg-primary-dark)] no-underline"
+            className="cg-focus font-semibold text-[var(--cg-primary-dark)] no-underline"
           >
             Sign up
           </Link>
