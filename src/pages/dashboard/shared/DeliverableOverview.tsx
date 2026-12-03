@@ -18,15 +18,18 @@ function statusRank(status: string, priority: readonly string[]) {
   return index === -1 ? priority.length : index;
 }
 
-function campaignRank(entry: CampaignAccess, priority: readonly string[]) {
+function campaignOrder(entry: CampaignAccess, priority: readonly string[]) {
   const approvedAt = priority.indexOf("approved");
   const actionable = entry.deliverables
     .map((deliverable) => statusRank(deliverable.status, priority))
     .filter((rank) => approvedAt === -1 || rank < approvedAt);
-  if (actionable.length > 0) return Math.min(...actionable);
-  const status = entry.campaign.status;
-  const ongoing = status === "open" || status === "draft" || status == null;
-  return ongoing ? priority.length : priority.length + 1;
+  const ongoing = entry.campaign.status === "open" || entry.campaign.status === "draft" || entry.campaign.status == null;
+  const outstanding = actionable.length > 0 ? Math.min(...actionable) : null;
+  // Nothing outstanding sorts after real work. Open and draft campaigns stay ahead of closed ones.
+  return {
+    rank: outstanding ?? (ongoing ? priority.length : priority.length + 1),
+    current: outstanding !== null || ongoing,
+  };
 }
 
 export function DeliverableOverview({
@@ -56,10 +59,12 @@ export function DeliverableOverview({
 }) {
   const readable = access.filter((entry) => !entry.error);
   const failed = access.filter((entry) => entry.error);
-  const ranked = [...readable].sort((left, right) => campaignRank(left, priority) - campaignRank(right, priority));
-  const current = ranked.filter((entry) => campaignRank(entry, priority) <= priority.length);
-  const preview = limit != null && current.length > 0 ? current : ranked;
-  const shown = limit == null ? ranked : preview.slice(0, limit);
+  const ranked = readable
+    .map((entry) => ({ entry, ...campaignOrder(entry, priority) }))
+    .sort((left, right) => left.rank - right.rank);
+  const preferred = ranked.filter((item) => item.current);
+  const shown = (limit == null ? ranked : (preferred.length > 0 ? preferred : ranked).slice(0, limit))
+    .map((item) => item.entry);
 
   return (
     <div className="flex flex-col gap-4">

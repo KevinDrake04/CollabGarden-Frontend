@@ -65,6 +65,8 @@ export default function BusinessCampaignsPage() {
   const campaigns = campaignLoad.status === "ready"
     ? campaignLoad.campaigns.filter((campaign) => campaign.business_id === selected)
     : [];
+  const selectedTab = campaignTabs.find((tab) => tab.id === campaignTab) ?? campaignTabs[0];
+  const visibleCampaigns = campaigns.filter((campaign) => campaign.status === selectedTab.id);
 
   return (
     <div className="flex flex-col gap-6">
@@ -118,16 +120,16 @@ export default function BusinessCampaignsPage() {
           selected={campaignTab}
           onSelect={setCampaignTab}
         >
-          {campaigns.some((campaign) => campaign.status === campaignTab) ? (
+          {visibleCampaigns.length > 0 ? (
             <CampaignGrid
-              campaigns={campaigns.filter((campaign) => campaign.status === campaignTab)}
+              campaigns={visibleCampaigns}
               counties={counties}
               session={session}
               selectedBusinessId={selected}
               onClosed={applyConfirmedClose}
             />
           ) : (
-            <DashboardEmptyState message={campaignTabs.find((tab) => tab.id === campaignTab)?.empty ?? "No campaigns."} />
+            <DashboardEmptyState message={selectedTab.empty} />
           )}
         </CategoryTabs>
       )}

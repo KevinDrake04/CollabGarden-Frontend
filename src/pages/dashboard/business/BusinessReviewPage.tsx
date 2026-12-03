@@ -1,9 +1,11 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router";
+import { Accordion, Chip } from "@heroui/react";
 import { RotateCw } from "lucide-react";
 import {
   AppButton,
   AppNotice,
+  campaignStatusChip,
   DeliverableReview,
   deliverableStatusLabel,
   EmptyState,
@@ -41,13 +43,37 @@ const reviewTabs = [
 
 type ReviewTab = (typeof reviewTabs)[number]["id"];
 
-function reviewRows(workspace: CollaborationWorkspace, status: ReviewTab) {
+const deliverableCountWords: Record<ReviewTab, [string, string]> = {
+  submitted: ["awaiting review", "awaiting review"],
+  revision_requested: ["revision request", "revision requests"],
+  approved: ["approved", "approved"],
+  draft: ["draft", "drafts"],
+};
+
+function countLabel(count: number, singular: string, plural: string) {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
+function campaignRank(status: string | null) {
+  if (status === "open") return 0;
+  if (status === "draft") return 1;
+  return 2;
+}
+
+function reviewGroups(workspace: CollaborationWorkspace, status: ReviewTab) {
   return workspace.access.flatMap((entry) => {
     if (entry.error) return [];
-    return entry.deliverables
-      .filter((deliverable) => deliverable.status === status)
-      .map((deliverable) => ({ deliverable, campaignName: entry.campaign.name }));
-  });
+    const deliverables = entry.deliverables.filter((deliverable) => deliverable.status === status);
+    if (deliverables.length === 0) return [];
+    const creators = new Set(entry.deliverables.map((deliverable) => deliverable.creator_id));
+    return [{
+      id: entry.campaign.campaign_id,
+      name: entry.campaign.name,
+      status: entry.campaign.status,
+      creators: creators.size,
+      deliverables,
+    }];
+  }).sort((left, right) => campaignRank(left.status) - campaignRank(right.status) || left.id - right.id);
 }
 
 function LoadingBlock({ label }: { label: string }) {
@@ -242,7 +268,7 @@ function BusinessWorkspace({
               categories={reviewTabs.map((tab) => ({
                 id: tab.id,
                 label: tab.label,
-                count: reviewRows(workspace, tab.id).length,
+                count: reviewGroups(workspace, tab.id).reduce((total, group) => total + group.deliverables.length, 0),
                 attention: tab.attention,
               }))}
               selected={reviewTab}
@@ -282,35 +308,64 @@ function ReviewGroup({
   onComment: (id: number, comment: string) => void;
   onReview: (deliverable: Deliverable, action: "approve" | "revision") => void;
 }) {
-  const rows = reviewRows(workspace, status);
+  const groups = reviewGroups(workspace, status);
+  const [singular, plural] = deliverableCountWords[status];
+
+  if (groups.length === 0) {
+    return <p className="text-sm text-[var(--cg-muted)]">{empty}</p>;
+  }
 
   return (
-    <div className="flex flex-col gap-3">
-      {rows.length === 0 ? (
-        <p className="text-sm text-[var(--cg-muted)]">{empty}</p>
-      ) : (
-        rows.map(({ deliverable, campaignName }) => (
-          <DeliverableReview
-            key={deliverable.deliverable_id}
-            deliverable={toDeliverableSummary(
-              deliverable,
-              campaignName,
-              workspace.creatorNames[deliverable.creator_id],
-            )}
-            comment={comments[deliverable.deliverable_id] ?? ""}
-            onCommentChange={(comment) => onComment(deliverable.deliverable_id, comment)}
-            onApprove={() => onReview(deliverable, "approve")}
-            onRequestRevision={() => onReview(deliverable, "revision")}
-            blockedReason={reviewBlockReason(deliverable.status)}
-            disabled={pending !== null}
-            pending={pending?.id === deliverable.deliverable_id ? pending.action : null}
-          >
-            {status !== "draft" && (
-              <DeliverableFeedback deliverable={deliverable} session={workspace.session} />
-            )}
-          </DeliverableReview>
-        ))
-      )}
-    </div>
+    <Accordion
+      key={status}
+      allowsMultipleExpanded
+      defaultExpandedKeys={groups
+        .filter((group) => status === "submitted" || group.status !== "closed")
+        .map((group) => String(group.id))}
+    >
+      {groups.map((group) => {
+        const campaignStatus = campaignStatusChip(group.status);
+        return (
+          <Accordion.Item key={group.id} id={String(group.id)}>
+            <Accordion.Heading>
+              <Accordion.Trigger className="min-w-0 gap-3">
+                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="min-w-0 font-semibold text-base text-[var(--cg-text)]">{group.name}</span>
+                  <Chip size="sm" variant="soft" color={campaignStatus.color}>{campaignStatus.label}</Chip>
+                  <span className="text-[var(--cg-muted)]">{countLabel(group.creators, "creator with deliverables", "creators with deliverables")}</span>
+                  <span className="text-[var(--cg-muted)]">{countLabel(group.deliverables.length, singular, plural)}</span>
+                </span>
+                <Accordion.Indicator />
+              </Accordion.Trigger>
+            </Accordion.Heading>
+            <Accordion.Panel>
+              <Accordion.Body className="flex flex-col gap-3 text-[var(--cg-text)]">
+                {group.deliverables.map((deliverable) => (
+                  <DeliverableReview
+                    key={deliverable.deliverable_id}
+                    deliverable={toDeliverableSummary(
+                      deliverable,
+                      group.name,
+                      workspace.creatorNames[deliverable.creator_id],
+                    )}
+                    comment={comments[deliverable.deliverable_id] ?? ""}
+                    onCommentChange={(comment) => onComment(deliverable.deliverable_id, comment)}
+                    onApprove={() => onReview(deliverable, "approve")}
+                    onRequestRevision={() => onReview(deliverable, "revision")}
+                    blockedReason={reviewBlockReason(deliverable.status)}
+                    disabled={pending !== null}
+                    pending={pending?.id === deliverable.deliverable_id ? pending.action : null}
+                  >
+                    {status !== "draft" && (
+                      <DeliverableFeedback deliverable={deliverable} session={workspace.session} />
+                    )}
+                  </DeliverableReview>
+                ))}
+              </Accordion.Body>
+            </Accordion.Panel>
+          </Accordion.Item>
+        );
+      })}
+    </Accordion>
   );
 }
