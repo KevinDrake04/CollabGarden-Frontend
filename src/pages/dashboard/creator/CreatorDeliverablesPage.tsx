@@ -32,6 +32,7 @@ import {
   type DeliverableWrite,
 } from "../../../api/collaborations";
 import { dashboardPath, isCurrentSession } from "../../auth/session";
+import { CategoryTabs } from "../shared/CategoryTabs";
 import { DeliverableFeedback } from "../shared/DeliverableFeedback";
 import { clearSessionIfUnauthorized, useRoleWorkspace } from "../shared/useRoleWorkspace";
 import { linkClass, signedInAs, textLinkClass, titleClass } from "../shared/workspaceSession";
@@ -532,6 +533,25 @@ function CreatorWorkspace({
   );
 }
 
+// "In review" is the submitted status. The API has no separate review status.
+const deliverableTabs = [
+  { id: "draft", label: "Drafts", empty: "No draft deliverables.", attention: true },
+  { id: "submitted", label: "In review", empty: "No deliverables are in review.", attention: false },
+  { id: "revision_requested", label: "Revisions requested", empty: "No revision requests.", attention: true },
+  { id: "approved", label: "Approved", empty: "No approved deliverables.", attention: false },
+] as const;
+
+type DeliverableTab = (typeof deliverableTabs)[number]["id"];
+
+function deliverablesForStatus(workspace: CollaborationWorkspace, status: DeliverableTab) {
+  return workspace.access.flatMap((entry) => {
+    if (entry.error) return [];
+    return entry.deliverables
+      .filter((deliverable) => deliverable.status === status)
+      .map((deliverable) => ({ deliverable, campaignName: entry.campaign.name }));
+  });
+}
+
 function StatusGroups({
   workspace,
   pending,
@@ -543,15 +563,14 @@ function StatusGroups({
   onEdit: (deliverable: Deliverable) => void;
   onSubmit: (deliverable: Deliverable) => void;
 }) {
-  const groups = [
-    ["draft", "Drafts", "No draft deliverables."],
-    ["submitted", "Submitted", "No submitted deliverables."],
-    ["approved", "Approved", "No approved deliverables."],
-    ["revision_requested", "Revision requests", "No revision requests."],
-  ] as const;
+  const [selected, setSelected] = useState<DeliverableTab>(
+    deliverablesForStatus(workspace, "revision_requested").length > 0 ? "revision_requested" : "draft",
+  );
+  const current = deliverableTabs.find((tab) => tab.id === selected) ?? deliverableTabs[0];
+  const rows = deliverablesForStatus(workspace, current.id);
 
   return (
-    <>
+    <div className="flex flex-col gap-3">
       {workspace.access.some((entry) =>
         !entry.error && entry.deliverables.some((item) => draftSubmitBlockReason(item.status)),
       ) && (
@@ -559,68 +578,66 @@ function StatusGroups({
           Submit is available for drafts and revision requests.
         </p>
       )}
-      {groups.map(([status, title, empty]) => {
-        const rows = workspace.access.flatMap((entry) => {
-          if (entry.error) return [];
-          return entry.deliverables
-            .filter((deliverable) => deliverable.status === status)
-            .map((deliverable) => ({ deliverable, campaignName: entry.campaign.name }));
-        });
-
-        return (
-          <section key={status} className="flex flex-col gap-3">
-            <h2 className={headingClass}>
-              {title} ({rows.length})
-            </h2>
-            {status === "revision_requested" && (
-              <p className="text-sm text-[var(--cg-muted)]">
-                Review the feedback, make any changes, and resubmit when ready.
-              </p>
-            )}
-            {rows.length === 0 ? (
-              <p className="text-sm">{empty}</p>
-            ) : (
-              rows.map(({ deliverable, campaignName }) => {
-                const reason = draftSubmitBlockReason(deliverable.status);
-                const submitting = pending?.action === "submit" && pending.id === deliverable.deliverable_id;
-                return (
-                  <DeliverableCard
-                    key={deliverable.deliverable_id}
-                    deliverable={toDeliverableSummary(
-                      deliverable,
-                      campaignName,
-                      workspace.creatorNames[deliverable.creator_id],
-                    )}
-                  >
-                    {status !== "draft" && (
-                      <DeliverableFeedback deliverable={deliverable} session={workspace.session} />
-                    )}
-                    {!reason && (
-                      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--cg-border)] pt-3">
-                        <AppButton
-                          variant="secondary"
-                          isDisabled={pending !== null}
-                          aria-label={`Edit ${deliverable.title}`}
-                          onPress={() => onEdit(deliverable)}
-                        >
-                          Edit
-                        </AppButton>
-                        <AppButton
-                          isDisabled={pending !== null}
-                          aria-label={`${status === "revision_requested" ? "Resubmit" : "Submit"} ${deliverable.title}`}
-                          onPress={() => onSubmit(deliverable)}
-                        >
-                          {submitting ? "Submitting..." : status === "revision_requested" ? "Resubmit" : "Submit"}
-                        </AppButton>
-                      </div>
-                    )}
-                  </DeliverableCard>
-                );
-              })
-            )}
-          </section>
-        );
-      })}
-    </>
+      <CategoryTabs
+        label="Deliverable status"
+        categories={deliverableTabs.map((tab) => ({
+          id: tab.id,
+          label: tab.label,
+          count: deliverablesForStatus(workspace, tab.id).length,
+          attention: tab.attention,
+        }))}
+        selected={selected}
+        onSelect={setSelected}
+      >
+        {current.id === "revision_requested" && rows.length > 0 && (
+          <p className="mb-3 text-sm text-[var(--cg-muted)]">
+            Review the feedback, make any changes, and resubmit when ready.
+          </p>
+        )}
+        {rows.length === 0 ? (
+          <p className="text-sm">{current.empty}</p>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {rows.map(({ deliverable, campaignName }) => {
+              const reason = draftSubmitBlockReason(deliverable.status);
+              const submitting = pending?.action === "submit" && pending.id === deliverable.deliverable_id;
+              return (
+                <DeliverableCard
+                  key={deliverable.deliverable_id}
+                  deliverable={toDeliverableSummary(
+                    deliverable,
+                    campaignName,
+                    workspace.creatorNames[deliverable.creator_id],
+                  )}
+                >
+                  {current.id !== "draft" && (
+                    <DeliverableFeedback deliverable={deliverable} session={workspace.session} />
+                  )}
+                  {!reason && (
+                    <div className="flex flex-wrap items-center gap-2 border-t border-[var(--cg-border)] pt-3">
+                      <AppButton
+                        variant="secondary"
+                        isDisabled={pending !== null}
+                        aria-label={`Edit ${deliverable.title}`}
+                        onPress={() => onEdit(deliverable)}
+                      >
+                        Edit
+                      </AppButton>
+                      <AppButton
+                        isDisabled={pending !== null}
+                        aria-label={`${current.id === "revision_requested" ? "Resubmit" : "Submit"} ${deliverable.title}`}
+                        onPress={() => onSubmit(deliverable)}
+                      >
+                        {submitting ? "Submitting..." : current.id === "revision_requested" ? "Resubmit" : "Submit"}
+                      </AppButton>
+                    </div>
+                  )}
+                </DeliverableCard>
+              );
+            })}
+          </div>
+        )}
+      </CategoryTabs>
+    </div>
   );
 }

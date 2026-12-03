@@ -7,6 +7,7 @@ import {
   CampaignApiError,
   listMyApplications,
   shouldRecheckApplication,
+  type ApplicationStatus,
   type CampaignApplication,
 } from "../../api/campaigns";
 import {
@@ -21,6 +22,7 @@ import {
 import {
   expireSession, isCurrentSession, readVerifiedAccount, sameSessionIdentity, useVerifiedAccount, watchSession, type Session,
 } from "../auth/session";
+import { CategoryTabs } from "../dashboard/shared/CategoryTabs";
 import { ApplicationStatusChip } from "./ApplicationStatus";
 
 type ApplicationLoad =
@@ -333,32 +335,79 @@ export function CreatorApplicationAction({
   );
 }
 
-export function CreatorApplicationHistory({ items, visibleCampaignIds, limit }: {
-  items: CampaignApplication[];
-  visibleCampaignIds: number[];
-  limit?: number;
-}) {
-  const remaining = items.filter((item) => !visibleCampaignIds.includes(item.campaign_id)).slice(0, limit);
-  if (limit !== undefined && remaining.length === 0) return null;
+const applicationTabs = [
+  { id: "pending", label: "Pending", empty: "No pending applications.", attention: true },
+  { id: "accepted", label: "Accepted", empty: "No accepted applications.", attention: false },
+  { id: "rejected", label: "Rejected", empty: "No rejected applications.", attention: false },
+  { id: "withdrawn", label: "Withdrawn", empty: "No withdrawn applications.", attention: false },
+] as const satisfies readonly { id: ApplicationStatus; label: string; empty: string; attention: boolean }[];
+
+function applicationsByStatus(items: CampaignApplication[], statuses: readonly ApplicationStatus[]) {
+  return statuses.flatMap((status) => items.filter((item) => item.status === status));
+}
+
+function ApplicationCards({ items }: { items: CampaignApplication[] }) {
+  return (
+    <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      {items.map((item) => (
+        <li key={item.application_id} className="flex min-w-0 flex-col items-start justify-between gap-3 rounded-xl border border-[var(--cg-border)] bg-white p-4">
+          <strong className="max-w-full wrap-anywhere">{item.campaign?.name || `Campaign ${item.campaign_id}`}</strong>
+          <ApplicationStatusChip status={item.status} showContext />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ApplicationStatusTabs({ items }: { items: CampaignApplication[] }) {
+  const [selected, setSelected] = useState<ApplicationStatus>("pending");
+  const current = applicationTabs.find((tab) => tab.id === selected) ?? applicationTabs[0];
+  const shown = items.filter((item) => item.status === current.id);
 
   return (
-    <section aria-label="My applications" className="space-y-3">
-      <h2 className="text-xl font-semibold text-[var(--cg-primary-dark)]">My applications</h2>
-      {items.length === 0 ? <DashboardEmptyState message="You haven't applied to any campaigns yet." /> : (
-        <>
-          {remaining.length === 0 && <p className="text-sm text-[var(--cg-muted)]">Your applications are shown on the campaigns above.</p>}
-          {remaining.length > 0 && (
-            <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {remaining.map((item) => (
-                <li key={item.application_id} className="flex min-w-0 flex-col items-start justify-between gap-3 rounded-xl border border-[var(--cg-border)] bg-white p-4">
-                  <strong className="max-w-full wrap-anywhere">{item.campaign?.name || `Campaign ${item.campaign_id}`}</strong>
-                  <ApplicationStatusChip status={item.status} showContext />
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
+    <CategoryTabs
+      label="Application status"
+      categories={applicationTabs.map((tab) => ({
+        id: tab.id,
+        label: tab.label,
+        count: items.filter((item) => item.status === tab.id).length,
+        attention: tab.attention,
+      }))}
+      selected={selected}
+      onSelect={setSelected}
+    >
+      {shown.length === 0 ? (
+        <p className="text-sm text-[var(--cg-muted)]">{current.empty}</p>
+      ) : (
+        <ApplicationCards items={shown} />
       )}
-    </section>
+    </CategoryTabs>
   );
+}
+
+export function CreatorApplicationHistory({ items, focus, limit }: {
+  items: CampaignApplication[];
+  focus?: readonly ApplicationStatus[];
+  limit?: number;
+}) {
+  if (items.length === 0) {
+    return <DashboardEmptyState message="You haven't applied to any campaigns yet." />;
+  }
+
+  if (limit != null) {
+    const shown = applicationsByStatus(items, focus ?? applicationTabs.map((tab) => tab.id)).slice(0, limit);
+    if (shown.length === 0) {
+      return <p className="text-sm text-[var(--cg-muted)]">No pending or accepted applications.</p>;
+    }
+    return (
+      <div className="space-y-3">
+        <ApplicationCards items={shown} />
+        {items.length > shown.length && (
+          <p className="text-sm text-[var(--cg-muted)]">{items.length - shown.length} more</p>
+        )}
+      </div>
+    );
+  }
+
+  return <ApplicationStatusTabs items={items} />;
 }

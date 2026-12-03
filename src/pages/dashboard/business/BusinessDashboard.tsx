@@ -47,6 +47,13 @@ type DeliverableLoad =
   | { status: "error"; message: string }
   | { status: "ready"; session: Session; businessId: number; access: CampaignAccess[] };
 
+function previewCampaigns(campaigns: Campaign[]) {
+  const open = campaigns.filter((campaign) => campaign.status === "open");
+  const drafts = campaigns.filter((campaign) => campaign.status === "draft");
+  const ongoing = [...open, ...drafts];
+  return (ongoing.length > 0 ? ongoing : campaigns.filter((campaign) => campaign.status === "closed")).slice(0, 3);
+}
+
 function closeFailure(error: unknown) {
   if (error instanceof CampaignApiError) {
     if (error.status === 403) return "You do not have permission to close this campaign. It is still shown as open.";
@@ -371,7 +378,7 @@ export default function BusinessDashboard() {
             )}
             {campaignLoad.status === "ready" && campaigns.length > 0 && (
               <CampaignGrid
-                campaigns={campaigns.slice(0, 3)}
+                campaigns={previewCampaigns(campaigns)}
                 counties={counties}
                 session={session}
                 selectedBusinessId={selected}
@@ -395,6 +402,7 @@ export default function BusinessDashboard() {
               actionHref={`/dashboard/business/review${query}`}
               actionLabel="Review deliverables"
               limit={3}
+              priority={["submitted", "revision_requested", "draft", "approved"]}
             />
           </section>
         </>

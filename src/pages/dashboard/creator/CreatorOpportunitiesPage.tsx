@@ -41,7 +41,15 @@ export default function CreatorOpportunitiesPage() {
 
       <AccountCheck state={accountState} message={accountError} onRetry={retry} />
 
-      {ready && <CreatorApplicationFeedback applications={applications} />}
+      {ready && (
+        <section aria-label="My applications" className="flex flex-col gap-3">
+          <h2 className="text-xl font-semibold text-[var(--cg-primary-dark)]">My applications</h2>
+          <CreatorApplicationFeedback applications={applications} />
+          {applications.load.status === "ready" && (
+            <CreatorApplicationHistory items={applications.load.items} />
+          )}
+        </section>
+      )}
 
       {ready && opportunities.status === "loading" && (
         <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading open campaigns">
@@ -67,12 +75,6 @@ export default function CreatorOpportunitiesPage() {
           counties={opportunities.counties}
           session={session}
           applications={applications}
-        />
-      )}
-      {ready && applications.load.status === "ready" && (
-        <CreatorApplicationHistory
-          items={applications.load.items}
-          visibleCampaignIds={opportunities.status === "ready" ? opportunities.campaigns.map((item) => item.campaign_id) : []}
         />
       )}
     </div>

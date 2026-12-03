@@ -11,6 +11,27 @@ import {
 } from "../../../components";
 import type { CampaignAccess } from "../../../api/collaborations";
 
+const defaultPriority = ["revision_requested", "draft", "submitted", "approved"];
+
+function statusRank(status: string, priority: readonly string[]) {
+  const index = priority.indexOf(status);
+  return index === -1 ? priority.length : index;
+}
+
+function campaignOrder(entry: CampaignAccess, priority: readonly string[]) {
+  const approvedAt = priority.indexOf("approved");
+  const actionable = entry.deliverables
+    .map((deliverable) => statusRank(deliverable.status, priority))
+    .filter((rank) => approvedAt === -1 || rank < approvedAt);
+  const ongoing = entry.campaign.status === "open" || entry.campaign.status === "draft" || entry.campaign.status == null;
+  const outstanding = actionable.length > 0 ? Math.min(...actionable) : null;
+  // Nothing outstanding sorts after real work. Open and draft campaigns stay ahead of closed ones.
+  return {
+    rank: outstanding ?? (ongoing ? priority.length : priority.length + 1),
+    current: outstanding !== null || ongoing,
+  };
+}
+
 export function DeliverableOverview({
   title,
   status,
@@ -22,6 +43,7 @@ export function DeliverableOverview({
   actionHref,
   actionLabel,
   limit,
+  priority = defaultPriority,
 }: {
   title: string;
   status: "loading" | "error" | "ready";
@@ -33,10 +55,16 @@ export function DeliverableOverview({
   actionHref: string;
   actionLabel: string;
   limit?: number;
+  priority?: readonly string[];
 }) {
   const readable = access.filter((entry) => !entry.error);
   const failed = access.filter((entry) => entry.error);
-  const shown = limit == null ? readable : readable.slice(0, limit);
+  const ranked = readable
+    .map((entry) => ({ entry, ...campaignOrder(entry, priority) }))
+    .sort((left, right) => left.rank - right.rank);
+  const preferred = ranked.filter((item) => item.current);
+  const shown = (limit == null ? ranked : (preferred.length > 0 ? preferred : ranked).slice(0, limit))
+    .map((item) => item.entry);
 
   return (
     <div className="flex flex-col gap-4">
@@ -81,7 +109,10 @@ export function DeliverableOverview({
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {shown.map((entry) => {
             const campaignStatus = campaignStatusChip(entry.campaign.status);
-            const rows = limit == null ? entry.deliverables : entry.deliverables.slice(0, 3);
+            const ordered = [...entry.deliverables].sort(
+              (left, right) => statusRank(left.status, priority) - statusRank(right.status, priority),
+            );
+            const rows = limit == null ? ordered : ordered.slice(0, 3);
             const hidden = entry.deliverables.length - rows.length;
             return (
               <article

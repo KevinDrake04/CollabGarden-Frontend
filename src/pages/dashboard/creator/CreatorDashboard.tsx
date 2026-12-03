@@ -127,6 +127,18 @@ export default function CreatorDashboard() {
             </div>
           </section>
 
+          <section aria-label="My applications" className="flex flex-col gap-3">
+            <h2 className="text-xl font-semibold text-[var(--cg-primary-dark)]">My applications</h2>
+            <CreatorApplicationFeedback applications={applications} />
+            {applications.load.status === "ready" && (
+              <CreatorApplicationHistory
+                items={applications.load.items}
+                focus={["pending", "accepted"]}
+                limit={3}
+              />
+            )}
+          </section>
+
           <section className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-xl font-semibold text-[var(--cg-primary-dark)]">Opportunities</h2>
@@ -134,7 +146,6 @@ export default function CreatorDashboard() {
                 View opportunities
               </Link>
             </div>
-            <CreatorApplicationFeedback applications={applications} />
             {opportunities.status === "loading" && (
               <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading open campaigns">
                 <LoadingSkeleton lines={3} />
@@ -161,13 +172,6 @@ export default function CreatorDashboard() {
                 applications={applications}
               />
             )}
-            {applications.load.status === "ready" && (
-              <CreatorApplicationHistory
-                items={applications.load.items}
-                visibleCampaignIds={featuredCampaigns.map((item) => item.campaign_id)}
-                limit={3}
-              />
-            )}
           </section>
 
           <section>
@@ -182,6 +186,7 @@ export default function CreatorDashboard() {
               actionHref="/dashboard/creator/deliverables"
               actionLabel="Open deliverables"
               limit={3}
+              priority={["revision_requested", "draft", "submitted", "approved"]}
             />
           </section>
         </>
