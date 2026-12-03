@@ -51,12 +51,12 @@ export function CountiesMenu({ variant = "dropdown", onNavigate }: CountiesMenuP
       <button
         ref={triggerRef}
         type="button"
-        className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm cg-focus ${
-          desktop ? "" : "w-full justify-between"
+        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg text-sm leading-none cg-focus ${
+          desktop ? "h-9 px-2 min-[1160px]:px-2.5" : "min-h-11 w-full justify-between px-2"
         } ${
           open
-            ? "bg-[var(--cg-background)] text-[var(--cg-primary-dark)]"
-            : "text-[var(--cg-muted)] hover:bg-[var(--cg-background)]"
+            ? "bg-[var(--cg-background)] font-semibold text-[var(--cg-primary-dark)]"
+            : "font-medium text-[var(--cg-muted)] hover:bg-[var(--cg-background)] hover:text-[var(--cg-text)]"
         }`}
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -89,10 +89,10 @@ export function CountiesMenu({ variant = "dropdown", onNavigate }: CountiesMenuP
                   setOpen(false);
                   onNavigate?.();
                 }}
-                className={`block rounded-lg px-3 py-2.5 text-sm no-underline cg-focus ${
+                className={`flex min-h-11 items-center rounded-lg px-3 text-sm no-underline cg-focus ${
                   current
                     ? "bg-[var(--cg-background)] font-semibold text-[var(--cg-primary-dark)]"
-                    : "text-[var(--cg-muted)] hover:bg-[var(--cg-background)] hover:text-[var(--cg-primary-dark)]"
+                    : "font-medium text-[var(--cg-muted)] hover:bg-[var(--cg-background)] hover:text-[var(--cg-primary-dark)]"
                 }`}
               >
                 {name}

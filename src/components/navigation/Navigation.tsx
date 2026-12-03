@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router";
 import { Menu, X, type LucideIcon } from "lucide-react";
 import { CountiesMenu } from "./CountiesMenu";
@@ -15,8 +15,13 @@ export interface NavItem {
 const linkClass =
   "inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm no-underline";
 const focusClass = "cg-focus";
-const currentClass = "bg-[var(--cg-background)] text-[var(--cg-primary-dark)]";
-const idleClass = "text-[var(--cg-muted)] hover:bg-[var(--cg-background)]";
+const currentClass = "bg-[var(--cg-background)] font-semibold text-[var(--cg-primary-dark)]";
+const idleClass =
+  "font-medium text-[var(--cg-muted)] hover:bg-[var(--cg-background)] hover:text-[var(--cg-text)]";
+const barLink =
+  "inline-flex h-9 items-center whitespace-nowrap rounded-lg px-2 text-sm leading-none no-underline min-[1160px]:px-2.5";
+const menuLink =
+  "flex min-h-11 w-full items-center rounded-lg px-2 text-sm no-underline";
 
 interface PublicAction {
   label: string;
@@ -36,11 +41,14 @@ interface PublicNavbarProps {
   navLabel?: string;
 }
 
-function accountClass(isActive: boolean) {
-  return `${focusClass} rounded-lg text-sm font-medium no-underline ${
+function accountClass(isActive: boolean, menu = false) {
+  const layout = menu
+    ? "flex min-h-11 w-full items-center rounded-lg px-2 text-sm font-medium no-underline"
+    : "inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-sm font-medium no-underline";
+  return `${focusClass} ${layout} ${
     isActive
-      ? "text-[var(--cg-primary-dark)]"
-      : "text-[var(--cg-text)] hover:text-[var(--cg-primary-dark)]"
+      ? "bg-[var(--cg-background)] text-[var(--cg-primary-dark)]"
+      : "text-[var(--cg-text)] hover:bg-[var(--cg-background)] hover:text-[var(--cg-primary-dark)]"
   }`;
 }
 
@@ -77,11 +85,19 @@ function PublicActionControl({
   );
 }
 
-function itemClass(active: boolean) {
-  return `${linkClass} ${focusClass} ${active ? currentClass : idleClass}`;
+function itemClass(active: boolean, menu = false) {
+  return `${menu ? menuLink : barLink} ${focusClass} ${active ? currentClass : idleClass}`;
 }
 
-function NavItemLink({ item, onSelect }: { item: NavItem; onSelect?: () => void }) {
+function NavItemLink({
+  item,
+  menu = false,
+  onSelect,
+}: {
+  item: NavItem;
+  menu?: boolean;
+  onSelect?: () => void;
+}) {
   const location = useLocation();
   if (item.isCurrent) {
     const active = item.isCurrent({ pathname: location.pathname, search: location.search });
@@ -90,7 +106,7 @@ function NavItemLink({ item, onSelect }: { item: NavItem; onSelect?: () => void 
         to={item.to}
         onClick={onSelect}
         aria-current={active ? "page" : undefined}
-        className={itemClass(active)}
+        className={itemClass(active, menu)}
       >
         {item.label}
       </Link>
@@ -102,7 +118,7 @@ function NavItemLink({ item, onSelect }: { item: NavItem; onSelect?: () => void 
       to={item.to}
       end={item.end ?? true}
       onClick={onSelect}
-      className={({ isActive }) => itemClass(isActive)}
+      className={({ isActive }) => itemClass(isActive, menu)}
     >
       {item.label}
     </NavLink>
@@ -111,15 +127,17 @@ function NavItemLink({ item, onSelect }: { item: NavItem; onSelect?: () => void 
 
 function PublicLinks({
   links,
+  menu = false,
   onSelect,
 }: {
   links: NavItem[];
+  menu?: boolean;
   onSelect?: () => void;
 }) {
   return (
     <>
       {links.map((item) => (
-        <NavItemLink key={item.label} item={item} onSelect={onSelect} />
+        <NavItemLink key={item.label} item={item} menu={menu} onSelect={onSelect} />
       ))}
     </>
   );
@@ -138,63 +156,82 @@ export function PublicNavbar({
   const { pathname, search } = useLocation();
   const [open, setOpen] = useState(false);
   const mobileNavId = useId();
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const closeMenu = () => setOpen(false);
 
   useEffect(() => {
     setOpen(false);
   }, [pathname, search]);
 
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      setOpen(false);
+      menuButtonRef.current?.focus();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
+  const identityLabel = identityName ? `${identityName}, ${identity}` : identity;
+
   return (
-    <div className="flex max-h-dvh w-full flex-col border-b border-[var(--cg-border)] bg-white lg:block lg:max-h-none">
-      <div className="mx-auto flex w-full max-w-6xl shrink-0 items-center justify-between gap-3 px-4 py-2 lg:grid lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:items-center lg:px-8 lg:py-4">
+    <div
+      className={`flex max-h-dvh w-full flex-col border-b border-[var(--cg-border)] bg-white lg:block lg:max-h-none lg:shadow-none ${
+        open ? "shadow-sm" : ""
+      }`}
+    >
+      <div className="mx-auto flex h-16 w-full max-w-6xl shrink-0 items-center justify-between gap-3 px-4 md:px-8 lg:grid lg:h-[4.25rem] lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:items-center lg:gap-3">
         <Link
           to="/"
-          className={`inline-flex shrink-0 items-center gap-2 justify-self-start rounded-lg text-base font-semibold text-[var(--cg-primary-dark)] no-underline ${focusClass}`}
+          className={`inline-flex shrink-0 items-center gap-2.5 justify-self-start whitespace-nowrap rounded-lg text-lg font-semibold tracking-tight text-[var(--cg-primary-dark)] no-underline ${focusClass}`}
         >
-          <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--cg-background)]">
-            <img src="/favicon.svg" alt="" width={28} height={28} className="h-7 w-7" />
+          <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--cg-background)]">
+            <img src="/favicon.svg" alt="" width={32} height={32} className="h-8 w-8" />
           </span>
           CollabGarden
         </Link>
 
         <nav
-          className="hidden items-center justify-center gap-1 lg:flex lg:flex-wrap"
+          className="hidden min-w-0 items-center justify-center gap-1 lg:flex"
           aria-label={navLabel}
         >
           <PublicLinks links={links} />
           <CountiesMenu />
         </nav>
 
-        <div className="hidden items-center justify-self-end gap-3 lg:flex">
+        <div className="hidden min-w-0 items-center justify-end gap-2 justify-self-end lg:flex">
           {identity && identityTo && (
             <Link
               to={identityTo}
-              className={`${focusClass} flex items-center gap-2 rounded-lg no-underline hover:bg-[var(--cg-background)]`}
-              aria-label={`Account, ${identity}`}
+              className={`${focusClass} flex h-9 min-w-0 max-w-40 items-center gap-2 rounded-lg pr-1 no-underline hover:bg-[var(--cg-background)] min-[1160px]:max-w-[11.5rem]`}
+              aria-label={`Account, ${identityLabel}`}
+              title={identityLabel}
             >
               <AppAvatar name={identityName || identity} imageUrl={identityImage} size="sm" decorative />
-              <div className="max-w-28 min-w-0 leading-tight xl:max-w-36">
-                {identityName && <div className="truncate text-sm font-semibold text-[var(--cg-text)]">{identityName}</div>}
-                <div className="truncate text-xs text-[var(--cg-muted)]" title={identity}>{identity}</div>
+              <div className="min-w-0 leading-tight">
+                {identityName && (
+                  <div className="truncate text-sm font-semibold text-[var(--cg-text)]">{identityName}</div>
+                )}
+                <div className="truncate text-xs text-[var(--cg-muted)]">{identity}</div>
               </div>
             </Link>
           )}
           {identity && !identityTo && (
-            <span className="hidden max-w-48 truncate text-sm text-[var(--cg-muted)] xl:inline" title={identity}>
+            <div className="hidden min-w-0 max-w-44 truncate text-sm text-[var(--cg-muted)] min-[1160px]:block" title={identity}>
               {identity}
-            </span>
+            </div>
           )}
           {account && (
-            <NavLink
-              to={account.to}
-              className={({ isActive }) => accountClass(isActive)}
-            >
+            <NavLink to={account.to} className={({ isActive }) => accountClass(isActive)}>
               {account.label}
             </NavLink>
           )}
           {action && (
             <PublicActionControl
               action={action}
-              className="shrink-0 rounded-xl bg-[var(--cg-primary)] px-4 py-2 text-sm font-semibold text-white no-underline"
+              className="inline-flex h-9 shrink-0 items-center rounded-xl bg-[var(--cg-primary)] px-4 text-sm font-semibold text-white no-underline"
             />
           )}
         </div>
@@ -203,21 +240,22 @@ export function PublicNavbar({
           {identity && identityTo && (
             <Link
               to={identityTo}
-              className={`${focusClass} flex size-10 items-center justify-center rounded-lg hover:bg-[var(--cg-background)]`}
-              aria-label={`Account, ${identity}`}
+              className={`${focusClass} flex size-11 items-center justify-center rounded-lg hover:bg-[var(--cg-background)]`}
+              aria-label={`Account, ${identityLabel}`}
             >
               <AppAvatar name={identityName || identity} imageUrl={identityImage} size="sm" decorative />
             </Link>
           )}
           <button
+            ref={menuButtonRef}
             type="button"
-            className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--cg-border)] bg-white text-[var(--cg-primary-dark)] ${focusClass}`}
+            className={`inline-flex size-11 items-center justify-center rounded-xl border border-[var(--cg-border)] bg-white text-[var(--cg-primary-dark)] ${focusClass}`}
             aria-expanded={open}
             aria-controls={open ? mobileNavId : undefined}
             aria-label={open ? "Close menu" : "Open menu"}
             onClick={() => setOpen((value) => !value)}
           >
-            {open ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
+            {open ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
           </button>
         </div>
       </div>
@@ -225,43 +263,55 @@ export function PublicNavbar({
       {open && (
         <nav
           id={mobileNavId}
-          className="flex min-h-0 flex-col gap-1 overflow-y-auto overscroll-contain border-t border-[var(--cg-border)] px-3 py-3 lg:hidden"
+          className="flex min-h-0 flex-col overflow-y-auto overscroll-contain border-t border-[var(--cg-border)] px-2 py-2 lg:hidden"
           aria-label={navLabel}
         >
-          <PublicLinks links={links} onSelect={() => setOpen(false)} />
-          <CountiesMenu variant="inline" onNavigate={() => setOpen(false)} />
-          {identity && identityTo && (
-            <Link
-              to={identityTo}
-              onClick={() => setOpen(false)}
-              className={`${focusClass} min-w-0 rounded-lg px-3 py-2 no-underline hover:bg-[var(--cg-background)]`}
-              aria-label={`Account, ${identity}`}
-            >
-              {identityName && <div className="break-words text-sm font-semibold text-[var(--cg-text)]">{identityName}</div>}
-              <div className="break-all text-sm text-[var(--cg-muted)]">{identity}</div>
-            </Link>
-          )}
-          {identity && !identityTo && (
-            <div className="min-w-0 px-3 py-2">
-              {identityName && <div className="break-words text-sm font-semibold text-[var(--cg-text)]">{identityName}</div>}
-              <div className="break-all text-sm text-[var(--cg-muted)]">{identity}</div>
+          <div className="flex flex-col gap-1">
+            <PublicLinks links={links} menu onSelect={closeMenu} />
+            <CountiesMenu variant="inline" onNavigate={closeMenu} />
+          </div>
+          {(identity || account || action) && (
+            <div className="mt-2 flex flex-col gap-1 border-t border-[var(--cg-border)] pt-2">
+              {identity && identityTo && (
+                <Link
+                  to={identityTo}
+                  onClick={closeMenu}
+                  className={`${focusClass} flex min-h-11 min-w-0 items-center gap-3 rounded-lg px-2 no-underline hover:bg-[var(--cg-background)]`}
+                  aria-label={`Account, ${identityLabel}`}
+                >
+                  <AppAvatar name={identityName || identity} imageUrl={identityImage} size="sm" decorative />
+                  <div className="min-w-0">
+                    {identityName && (
+                      <div className="truncate text-sm font-semibold text-[var(--cg-text)]">{identityName}</div>
+                    )}
+                    <div className="truncate text-xs text-[var(--cg-muted)]" title={identity}>
+                      {identity}
+                    </div>
+                  </div>
+                </Link>
+              )}
+              {identity && !identityTo && (
+                <div className="flex min-h-11 min-w-0 items-center px-2" title={identity}>
+                  <div className="truncate text-sm text-[var(--cg-muted)]">{identity}</div>
+                </div>
+              )}
+              {account && (
+                <NavLink
+                  to={account.to}
+                  onClick={closeMenu}
+                  className={({ isActive }) => accountClass(isActive, true)}
+                >
+                  {account.label}
+                </NavLink>
+              )}
+              {action && (
+                <PublicActionControl
+                  action={action}
+                  onSelect={closeMenu}
+                  className="mt-1 flex min-h-11 items-center justify-center rounded-xl bg-[var(--cg-primary)] px-4 text-sm font-semibold text-white no-underline"
+                />
+              )}
             </div>
-          )}
-          {account && (
-            <NavLink
-              to={account.to}
-              onClick={() => setOpen(false)}
-              className={({ isActive }) => `px-3 py-2 ${accountClass(isActive)}`}
-            >
-              {account.label}
-            </NavLink>
-          )}
-          {action && (
-            <PublicActionControl
-              action={action}
-              onSelect={() => setOpen(false)}
-              className="mt-1 rounded-xl bg-[var(--cg-primary)] px-4 py-3 text-center text-sm font-semibold text-white no-underline"
-            />
           )}
         </nav>
       )}
