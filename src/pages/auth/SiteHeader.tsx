@@ -18,14 +18,19 @@ function onBusinessCampaigns(location: PageLocation) {
     || /^\/campaigns\/\d+\/edit$/.test(location.pathname);
 }
 
+function discoverType(search: string) {
+  return new URLSearchParams(search).get("type");
+}
+
 function onCreatorDirectory(location: PageLocation) {
   return location.pathname.startsWith("/creators/")
-    || (location.pathname === "/discover" && new URLSearchParams(location.search).get("type") === "creator");
+    || (location.pathname === "/discover" && discoverType(location.search) === "creator");
 }
 
 function onBusinessDirectory(location: PageLocation) {
+  const type = discoverType(location.search);
   return location.pathname.startsWith("/businesses/")
-    || (location.pathname === "/discover" && new URLSearchParams(location.search).get("type") !== "creator");
+    || (location.pathname === "/discover" && type !== "creator" && type !== "campaign");
 }
 
 const signedOutLinks: NavItem[] = [
