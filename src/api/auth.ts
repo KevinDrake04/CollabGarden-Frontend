@@ -1,24 +1,29 @@
 /// <reference types="vite/client" />
 
-// Login: POST /auth/login returns access_token and user { id, email, role }.
-// Signup: POST /auth/signup takes email, password, role, and business_name or display_name.
-// Its success body may be empty and does not start a session.
-// The OpenAPI document leaves the login and signup response schemas untyped.
-// GET /auth/me is also untyped in OpenAPI and now returns the signed-in account:
-// id, email, role, business_id, and business_ids.
-// Creators receive null business identifiers. role is "business", "creator", or "admin".
-// The browser copy of this session lives in src/pages/auth/session.ts.
+import { legalAgreementVersion } from "../components/LegalConsent";
+import type { SignupSocialLink } from "../utils/socialLinks";
 
 export type AccountRole = "business" | "creator" | "admin";
 
-export type Session = {
+type SessionFields = {
   accessToken: string;
+  refreshToken?: string;
   userId: string;
   email: string;
-  role: AccountRole;
   businessId: number | null;
   businessIds: number[] | null;
 };
+
+export type Session = SessionFields & (
+  | { role: AccountRole; needsOnboarding: false }
+  | { role: null; needsOnboarding: true }
+);
+
+// signed-in: signup returned a token and /auth/me confirmed the account.
+// created: the account exists, but no session could be opened from the response.
+type SignupResult =
+  | { status: "signed-in"; session: Session }
+  | { status: "created" };
 
 export class AuthError extends Error {
   readonly status: number;
@@ -36,14 +41,27 @@ function apiUrl() {
   return url;
 }
 
+function postAuth(endpoint: "login" | "signup", body: object) {
+  return fetch(`${apiUrl()}/auth/${endpoint}`, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+function cleanDetail(message: string) {
+  return message.replace(/^Value error,\s*/i, "").trim();
+}
+
 function errorMessage(status: number, body: unknown) {
   if (body && typeof body === "object" && "detail" in body) {
     const detail = body.detail;
-    if (typeof detail === "string" && detail.trim()) return detail;
+    if (typeof detail === "string" && detail.trim()) return cleanDetail(detail);
     if (Array.isArray(detail)) {
       const messages = detail.flatMap((item) => {
         if (!item || typeof item !== "object" || typeof item.msg !== "string") return [];
-        return item.msg.trim() ? [item.msg] : [];
+        const message = cleanDetail(item.msg);
+        return message ? [message] : [];
       });
       if (messages.length > 0) return messages.join(" ");
     }
@@ -82,12 +100,15 @@ function accountRecord(body: unknown) {
 export type AccountProfile = {
   id: string;
   email: string;
-  role: AccountRole;
+  role: AccountRole | null;
+  needsOnboarding: boolean;
   businessId: number | null;
   businessIds: number[] | null;
   creatorId: number | null;
   displayName: string | null;
 };
+
+export type VerifiedSession = { session: Session; account: AccountProfile };
 
 export function parseAccount(body: unknown): AccountProfile {
   const account = accountRecord(body);
@@ -98,7 +119,13 @@ export function parseAccount(body: unknown): AccountProfile {
   const id = typeof account.id === "string" ? account.id : "";
   const email = typeof account.email === "string" ? account.email : "";
   const role = roleOf(account.role);
-  if (!id || !role) {
+  const hasOnboardingFlag = "needs_onboarding" in account;
+  if (hasOnboardingFlag && typeof account.needs_onboarding !== "boolean") {
+    throw new AuthError(200, "The account response did not include an id and role.");
+  }
+  // A missing flag means an older payload: a role is complete, and no role stays incomplete.
+  const needsOnboarding = hasOnboardingFlag ? account.needs_onboarding === true : role === null;
+  if (!id || needsOnboarding !== (role === null)) {
     throw new AuthError(200, "The account response did not include an id and role.");
   }
 
@@ -129,7 +156,39 @@ export function parseAccount(body: unknown): AccountProfile {
     ? account.display_name.trim()
     : null;
 
-  return { id, email, role, businessId, businessIds, creatorId, displayName };
+  return { id, email, role, needsOnboarding, businessId, businessIds, creatorId, displayName };
+}
+
+export function sessionForAccount(
+  account: AccountProfile,
+  tokens: { accessToken: string; refreshToken?: string; fallbackEmail?: string },
+): Session {
+  if (account.needsOnboarding !== (account.role === null)) {
+    throw new AuthError(200, "The account response did not include an id and role.");
+  }
+  const refreshToken = tokens.refreshToken || undefined;
+  const shared = {
+    accessToken: tokens.accessToken,
+    userId: account.id,
+    email: account.email || tokens.fallbackEmail || "",
+    ...(refreshToken ? { refreshToken } : {}),
+  };
+  if (account.role) {
+    return {
+      ...shared,
+      role: account.role,
+      needsOnboarding: false,
+      businessId: account.businessId,
+      businessIds: account.businessIds,
+    };
+  }
+  return {
+    ...shared,
+    role: null,
+    needsOnboarding: true,
+    businessId: null,
+    businessIds: [],
+  };
 }
 
 // Ids the account is allowed to use. Nothing is added that /auth/me did not return.
@@ -155,6 +214,7 @@ export function verifiedBusinessIds(account: {
 export async function fetchAccount(token: string, signal?: AbortSignal) {
   const response = await fetch(`${apiUrl()}/auth/me`, {
     headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+    cache: "no-store",
     signal,
   });
   const body = await readBody(response);
@@ -162,64 +222,182 @@ export async function fetchAccount(token: string, signal?: AbortSignal) {
   return parseAccount(body);
 }
 
-export async function login(email: string, password: string): Promise<Session> {
-  const response = await fetch(`${apiUrl()}/auth/login`, {
-    method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-  const body = await readBody(response);
-  if (!response.ok) throw new AuthError(response.status, errorMessage(response.status, body));
-
+function authPayload(body: unknown) {
   const record = isRecord(body) ? body : null;
-  const token = record && typeof record.access_token === "string" ? record.access_token : "";
+  const accessToken = record && typeof record.access_token === "string" ? record.access_token : "";
+  const refreshToken = record && typeof record.refresh_token === "string" ? record.refresh_token : "";
   const user = record && isRecord(record.user) ? record.user : null;
   const userId = user && typeof user.id === "string" ? user.id : "";
-  const userEmail = user && typeof user.email === "string" ? user.email : email;
-  if (!token || !user || !userId) {
-    throw new AuthError(response.status, "The login response did not include an access token and account.");
-  }
+  const email = user && typeof user.email === "string" ? user.email : "";
+  return { accessToken, refreshToken, userId, email };
+}
 
-  const account = await fetchAccount(token);
-  if (account.id !== userId) {
+export async function sessionFromTokens(input: {
+  accessToken: string;
+  refreshToken: string;
+  fallbackEmail: string;
+  expectedUserId: string;
+}): Promise<VerifiedSession> {
+  const account = await fetchAccount(input.accessToken);
+  if (input.expectedUserId && account.id !== input.expectedUserId) {
     throw new AuthError(200, "The account response did not match the signed-in user.");
   }
 
   return {
-    accessToken: token,
-    userId: account.id,
-    email: account.email || userEmail,
-    role: account.role,
-    businessId: account.businessId,
-    businessIds: account.businessIds,
+    session: sessionForAccount(account, {
+      accessToken: input.accessToken,
+      refreshToken: input.refreshToken,
+      fallbackEmail: input.fallbackEmail,
+    }),
+    account,
   };
 }
 
-export async function signup(input: {
+export async function login(email: string, password: string): Promise<VerifiedSession> {
+  const response = await postAuth("login", { email, password });
+  const body = await readBody(response);
+  if (!response.ok) throw new AuthError(response.status, errorMessage(response.status, body));
+
+  const parsed = authPayload(body);
+  if (!parsed.accessToken || !parsed.userId) {
+    throw new AuthError(response.status, "The login response did not include an access token and account.");
+  }
+
+  return sessionFromTokens({
+    accessToken: parsed.accessToken,
+    refreshToken: parsed.refreshToken,
+    fallbackEmail: parsed.email || email,
+    expectedUserId: parsed.userId,
+  });
+}
+
+function positiveCountyId(value: number | null | undefined) {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+export type OnboardingInput = {
+  role: "business" | "creator";
+  name: string;
+  countyId?: number | null;
+  agreed: boolean;
+  socialLinks?: SignupSocialLink[];
+};
+
+export function onboardingRequestBody(input: OnboardingInput) {
+  const county = positiveCountyId(input.countyId);
+  const consent = {
+    accept_terms: input.agreed === true,
+    accept_privacy: input.agreed === true,
+    legal_version: legalAgreementVersion,
+  };
+  if (input.role === "business") {
+    return {
+      role: input.role,
+      business_name: input.name,
+      ...(county ? { county_id: county } : {}),
+      ...consent,
+    };
+  }
+  return {
+    role: input.role,
+    display_name: input.name,
+    ...(county ? { county_id: county } : {}),
+    social_links: input.socialLinks ?? [],
+    ...consent,
+  };
+}
+
+export async function completeOnboarding(token: string, input: OnboardingInput) {
+  const response = await fetch(`${apiUrl()}/auth/complete-onboarding`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    cache: "no-store",
+    body: JSON.stringify(onboardingRequestBody(input)),
+  });
+  const body = await readBody(response);
+  if (!response.ok) throw new AuthError(response.status, errorMessage(response.status, body));
+  return parseAccount(body);
+}
+
+type SignupInput = {
+  email: string;
+  password: string;
+  name: string;
+  countyId?: number | null;
+  agreed: boolean;
+} & (
+  | { role: "business" }
+  | { role: "creator"; socialLinks: SignupSocialLink[] }
+);
+
+type SignupBody = {
   email: string;
   password: string;
   role: "business" | "creator";
-  name: string;
-}) {
-  const payload: {
-    email: string;
-    password: string;
-    role: "business" | "creator";
-    business_name?: string;
-    display_name?: string;
-  } = {
+  business_name?: string;
+  display_name?: string;
+  county_id?: number;
+  social_links?: SignupSocialLink[];
+  accept_terms?: true;
+  accept_privacy?: true;
+  legal_version?: typeof legalAgreementVersion;
+};
+
+export function signupRequestBody(input: SignupInput): SignupBody {
+  const body: SignupBody = {
     email: input.email,
     password: input.password,
     role: input.role,
   };
-  if (input.role === "business") payload.business_name = input.name;
-  else payload.display_name = input.name;
 
-  const response = await fetch(`${apiUrl()}/auth/signup`, {
-    method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const body = await readBody(response);
+  if (input.role === "business") {
+    body.business_name = input.name;
+  } else {
+    body.display_name = input.name;
+    body.social_links = input.socialLinks;
+  }
+
+  const county = positiveCountyId(input.countyId);
+  if (county) body.county_id = county;
+
+  if (input.agreed) {
+    body.accept_terms = true;
+    body.accept_privacy = true;
+    body.legal_version = legalAgreementVersion;
+  }
+
+  return body;
+}
+
+export async function signup(input: SignupInput): Promise<SignupResult> {
+  const response = await postAuth("signup", signupRequestBody(input));
+
+  // A successful response can mean the account exists even if we cannot open a session.
+  let body: unknown;
+  try {
+    body = await readBody(response);
+  } catch (error) {
+    if (response.ok) return { status: "created" };
+    throw error;
+  }
   if (!response.ok) throw new AuthError(response.status, errorMessage(response.status, body));
+
+  const parsed = authPayload(body);
+  if (!parsed.accessToken) return { status: "created" };
+
+  try {
+    const { session } = await sessionFromTokens({
+      accessToken: parsed.accessToken,
+      refreshToken: parsed.refreshToken,
+      fallbackEmail: parsed.email || input.email,
+      expectedUserId: parsed.userId,
+    });
+    return { status: "signed-in", session };
+  } catch {
+    return { status: "created" };
+  }
 }

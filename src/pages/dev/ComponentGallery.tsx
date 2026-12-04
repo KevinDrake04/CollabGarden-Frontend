@@ -18,10 +18,11 @@ import {
   AdminStatusBadge,
   AppAvatar,
   AppButton,
+  AppCountySelect,
+  AppDateField,
   AppInput,
   AppNotice,
   AppSearch,
-  AppSelect,
   AppTextarea,
   CampaignCard,
   ConfirmDialog,
@@ -175,6 +176,7 @@ const sampleDeliverables: DeliverableSummary[] = [
 // Preview only. These components do not call the backend or persist data.
 export default function ComponentGallery() {
   const [search, setSearch] = useState("");
+  const [optionalDate, setOptionalDate] = useState("");
   const [county, setCounty] = useState("");
   const [instagramSelected, setInstagramSelected] = useState(true);
   const [tiktokSelected, setTiktokSelected] = useState(false);
@@ -204,7 +206,7 @@ export default function ComponentGallery() {
     <div className="w-full max-w-5xl font-sans text-[var(--cg-text)]">
       <Toast.Provider placement="top end" />
 
-      <h1 className="text-3xl font-bold">CollabGarden Components</h1>
+      <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">CollabGarden Components</h1>
       <p className="mt-2 text-sm text-[var(--cg-muted)]">
         Reusable components for future pages. These are examples, not finished
         screens.
@@ -274,7 +276,7 @@ export default function ComponentGallery() {
             value={search}
             onChange={setSearch}
           />
-          <AppSelect
+          <AppCountySelect
             label="County"
             value={county}
             onChange={setCounty}
@@ -284,6 +286,12 @@ export default function ComponentGallery() {
             label="Description"
             placeholder="Enter a description"
             rows={3}
+          />
+          <AppDateField
+            label="Optional date"
+            value={optionalDate}
+            onChange={setOptionalDate}
+            helper="Type a date, pick one, or clear it"
           />
         </div>
         <div className={`${rowClass} mt-5`}>
@@ -619,10 +627,12 @@ export default function ComponentGallery() {
                 title="Sample Weekend Brunch Feature"
                 description="A sample collaboration opportunity for a local food creator to feature a weekend brunch."
                 location="Essex County, NJ"
-                category="Food"
-                actionLabel="View opportunity"
-                onAction={() => setNotice("Sample opportunity selected")}
-              />
+                offer="gifted"
+              >
+                <AppButton variant="secondary" className="justify-self-start @md:justify-self-end" onPress={() => setNotice("Sample opportunity selected")}>
+                  View opportunity
+                </AppButton>
+              </OpportunityCard>
             </div>
           </div>
 
@@ -725,7 +735,7 @@ export default function ComponentGallery() {
               ],
             }}
             campaigns={[{ value: "sample-campaign", label: sampleCampaign }]}
-            onSaveDraft={() => setNotice("Sample only. Save draft was not sent to the API.")}
+            onSave={() => setNotice("Sample only. Save draft was not sent to the API.")}
             onSubmit={() => setNotice("Sample only. Submit was not sent to the API.")}
           />
         </div>

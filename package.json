@@ -11,6 +11,8 @@
   "dependencies": {
     "@heroui/react": "^3.2.6",
     "@heroui/styles": "^3.2.6",
+    "@internationalized/date": "3.12.4",
+    "@supabase/supabase-js": "2.119.2",
     "lucide-react": "^1.61.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

@@ -4,14 +4,7 @@ import type {
   Campaign,
   DeliverableRequirement,
   DeliverableType,
-  OfferType,
 } from "../../../api/campaigns";
-
-const offerLabels: Record<OfferType, string> = {
-  gifted: "Gifted",
-  dining: "Dining",
-  paid: "Paid",
-};
 
 const requirementLabels: Record<DeliverableType, [string, string]> = {
   post: ["Post", "Posts"],
@@ -47,7 +40,7 @@ export function countyLabel(ids: number[], counties: County[]) {
   return names.join(", ");
 }
 
-function requirementsLabel(requirements: DeliverableRequirement[] | undefined) {
+export function requirementsLabel(requirements: DeliverableRequirement[] | undefined) {
   if (!requirements || requirements.length === 0) return "";
   const parts: string[] = [];
   for (const requirement of requirements) {
@@ -63,10 +56,4 @@ export function statusLabel(status: Campaign["status"]): DashboardCampaignStatus
   if (status === "draft") return "Draft";
   if (status === "closed") return "Closed";
   return "Open";
-}
-
-export function campaignNote(campaign: Campaign) {
-  const offer = campaign.offer_type ? offerLabels[campaign.offer_type] : "";
-  const requirements = requirementsLabel(campaign.deliverable_requirements);
-  return [offer, requirements].filter(Boolean).join(" · ");
 }

@@ -1,5 +1,6 @@
 import { Link } from "react-router";
 import { Chip } from "@heroui/react";
+import { ClipboardList } from "lucide-react";
 import {
   AppButton,
   AppNotice,
@@ -9,49 +10,83 @@ import {
   LoadingSkeleton,
 } from "../../../components";
 import type { CampaignAccess } from "../../../api/collaborations";
+import { sectionTitleClass, textLinkClass } from "./workspaceSession";
+
+const defaultPriority = ["revision_requested", "draft", "submitted", "approved"];
+
+function statusRank(status: string, priority: readonly string[]) {
+  const index = priority.indexOf(status);
+  return index === -1 ? priority.length : index;
+}
+
+function campaignOrder(entry: CampaignAccess, priority: readonly string[]) {
+  const approvedAt = priority.indexOf("approved");
+  const actionable = entry.deliverables
+    .map((deliverable) => statusRank(deliverable.status, priority))
+    .filter((rank) => approvedAt === -1 || rank < approvedAt);
+  const ongoing = entry.campaign.status === "open" || entry.campaign.status === "draft" || entry.campaign.status == null;
+  const outstanding = actionable.length > 0 ? Math.min(...actionable) : null;
+  // Nothing outstanding sorts after real work. Open and draft campaigns stay ahead of closed ones.
+  return {
+    rank: outstanding ?? (ongoing ? priority.length : priority.length + 1),
+    current: outstanding !== null || ongoing,
+  };
+}
 
 export function DeliverableOverview({
+  title,
   status,
   access,
   message = "",
   onRetry,
+  emptyTitle,
   emptyMessage,
   actionHref,
   actionLabel,
   limit,
+  priority = defaultPriority,
 }: {
+  title: string;
   status: "loading" | "error" | "ready";
   access: CampaignAccess[];
   message?: string;
   onRetry: () => void;
+  emptyTitle: string;
   emptyMessage: string;
   actionHref: string;
   actionLabel: string;
   limit?: number;
+  priority?: readonly string[];
 }) {
   const readable = access.filter((entry) => !entry.error);
   const failed = access.filter((entry) => entry.error);
-  const shown = limit == null ? readable : readable.slice(0, limit);
+  const ranked = readable
+    .map((entry) => ({ entry, ...campaignOrder(entry, priority) }))
+    .sort((left, right) => left.rank - right.rank);
+  const preferred = ranked.filter((item) => item.current);
+  const shown = (limit == null ? ranked : (preferred.length > 0 ? preferred : ranked).slice(0, limit))
+    .map((item) => item.entry);
 
   return (
     <div className="flex flex-col gap-4">
-      <Link
-        to={actionHref}
-        className="inline-flex text-sm font-semibold text-[var(--cg-primary-dark)] no-underline"
-      >
-        {actionLabel}
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className={sectionTitleClass}>{title}</h2>
+        <Link to={actionHref} className={textLinkClass}>
+          {actionLabel}
+        </Link>
+      </div>
 
       {status === "loading" && (
-        <div className="grid gap-4" aria-busy="true" aria-label="Loading deliverables">
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3" aria-busy="true" aria-label="Loading deliverables">
           <LoadingSkeleton lines={3} />
           <LoadingSkeleton lines={3} />
+          <div className="hidden lg:block"><LoadingSkeleton lines={3} /></div>
         </div>
       )}
 
-      {status === "error" && (
+      {(status === "error" || (status === "ready" && (message || failed.length > 0))) && (
         <div className="space-y-3">
-          <AppNotice tone="error" message={message || "Could not load deliverables."} />
+          {(message || status === "error") && <AppNotice tone="error" message={message || "Could not load deliverables."} />}
           <AppButton variant="secondary" onPress={onRetry}>
             Try again
           </AppButton>
@@ -67,50 +102,56 @@ export function DeliverableOverview({
           />
         ))}
 
-      {status === "ready" && readable.length === 0 && failed.length === 0 && (
-        <DashboardEmptyState message={emptyMessage} />
+      {status === "ready" && !message && readable.length === 0 && failed.length === 0 && (
+        <DashboardEmptyState title={emptyTitle} message={emptyMessage} icon={<ClipboardList size={22} />} />
       )}
 
       {status === "ready" && shown.length > 0 && (
-        <div className="grid grid-cols-1 gap-4">
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {shown.map((entry) => {
             const campaignStatus = campaignStatusChip(entry.campaign.status);
-            const rows = limit == null ? entry.deliverables : entry.deliverables.slice(0, 3);
+            const ordered = [...entry.deliverables].sort(
+              (left, right) => statusRank(left.status, priority) - statusRank(right.status, priority),
+            );
+            const rows = limit == null ? ordered : ordered.slice(0, 3);
             const hidden = entry.deliverables.length - rows.length;
             return (
-            <article
-              key={entry.campaign.campaign_id}
-              className="rounded-2xl border border-[var(--cg-border)] bg-white p-4 shadow-sm"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <h3 className="min-w-0 break-words font-semibold text-[var(--cg-text)]">{entry.campaign.name}</h3>
-                <Chip size="sm" variant="soft" color={campaignStatus.color}>
-                  {campaignStatus.label}
-                </Chip>
-              </div>
-              {entry.deliverables.length === 0 ? (
-                <p className="mt-3 text-sm text-[var(--cg-muted)]">No deliverables yet.</p>
-              ) : (
-                <ul className="mt-3 flex flex-col gap-2">
-                  {rows.map((deliverable) => (
-                    <li
-                      key={deliverable.deliverable_id}
-                      className="flex flex-wrap items-center justify-between gap-2"
-                    >
-                      <span className="min-w-0 break-words text-sm text-[var(--cg-text)]">
-                        {deliverable.title}
-                      </span>
-                      <DeliverableStatusBadge status={deliverable.status} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {hidden > 0 && (
-                <p className="mt-2 text-sm text-[var(--cg-muted)]">
-                  {hidden} more
-                </p>
-              )}
-            </article>
+              <article
+                key={entry.campaign.campaign_id}
+                className="flex h-full min-w-0 flex-col gap-3 rounded-2xl border border-[var(--cg-border)] bg-white p-4 shadow-sm"
+              >
+                <div className="flex items-start gap-3">
+                  <h3 className="min-w-0 flex-1 wrap-anywhere text-lg leading-snug font-semibold text-[var(--cg-text)]">{entry.campaign.name}</h3>
+                  <Chip size="sm" variant="soft" color={campaignStatus.color} className="shrink-0">
+                    {campaignStatus.label}
+                  </Chip>
+                </div>
+                {entry.deliverables.length === 0 ? (
+                  <p className="text-sm text-[var(--cg-muted)]">No deliverables yet.</p>
+                ) : (
+                  <ul className="flex flex-col gap-1">
+                    {rows.map((deliverable) => (
+                      <li
+                        key={deliverable.deliverable_id}
+                        data-status={deliverable.status}
+                        className="cg-deliverable-surface flex items-start gap-3 rounded-lg px-2 py-2"
+                      >
+                        <span className="min-w-0 flex-1 wrap-anywhere text-sm text-[var(--cg-text)]">
+                          {deliverable.title}
+                        </span>
+                        <span className="shrink-0">
+                          <DeliverableStatusBadge status={deliverable.status} />
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {hidden > 0 && (
+                  <p className="mt-auto text-sm text-[var(--cg-muted)]">
+                    {hidden} more
+                  </p>
+                )}
+              </article>
             );
           })}
         </div>

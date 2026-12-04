@@ -12,6 +12,8 @@
 // There is no administrator statistics route. Campaign create and update
 // are not administrator routes and are not called here.
 
+import { reportIfOnboardingRequired } from "./onboardingRequired";
+
 export class AdminApiError extends Error {
   readonly status: number;
 
@@ -91,6 +93,7 @@ export type CampaignQuery = {
 export type BusinessName = {
   business_id: number;
   name: string;
+  logo_url: string | null;
 };
 
 function messageFromApiBody(status: number, body: unknown) {
@@ -168,7 +171,9 @@ async function request(path: string, token: string | null, init: RequestInit = {
 
   const body = await readBody(response);
   if (!response.ok) {
-    throw new AdminApiError(response.status, messageFromApiBody(response.status, body));
+    const message = messageFromApiBody(response.status, body);
+    reportIfOnboardingRequired(response.status, message, token);
+    throw new AdminApiError(response.status, message);
   }
   return body;
 }
@@ -325,7 +330,7 @@ export async function listBusinessNames(signal: AbortSignal): Promise<BusinessNa
     const id = integer(value.business_id);
     const name = text(value.name);
     if (id == null || name == null) return null;
-    return { business_id: id, name };
+    return { business_id: id, name, logo_url: optionalText(value.logo_url) };
   });
 }
 

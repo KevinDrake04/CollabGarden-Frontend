@@ -1,7 +1,8 @@
-import { type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { ArrowLeft } from "lucide-react";
 import { AppButton, AppNotice, EmptyState, LoadingSkeleton } from "../../components";
+import { loadCounties, readCounties } from "../../api/directory";
 
 export type ProfileLoadStatus = "loading" | "ready" | "error" | "missing";
 
@@ -16,12 +17,23 @@ export function isAbortError(error: unknown) {
   return error instanceof Error && error.name === "AbortError";
 }
 
+export function useProfileCounties(profileId: number | null, retry: number) {
+  const [counties, setCounties] = useState(() => readCounties()?.value ?? []);
+  useEffect(() => {
+    if (profileId == null) return;
+    let active = true;
+    void loadCounties().then((options) => {
+      if (active) setCounties(options);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [profileId, retry]);
+  return counties;
+}
+
 export function ProfilePage({ children }: { children: ReactNode }) {
   return (
-    <div className="-m-12 min-h-[calc(100dvh-4.5rem)] bg-[#f8f8f0] max-[700px]:-mx-5 max-[700px]:-my-8">
-      <div className="mx-auto w-full min-w-0 max-w-6xl space-y-8 px-4 py-10 text-[var(--cg-text)] md:px-8 md:py-14">
-        {children}
-      </div>
+    <div className="mx-auto w-full min-w-0 max-w-6xl flex-1 space-y-6 px-4 py-8 text-[var(--cg-text)] md:px-8 md:py-12">
+      {children}
     </div>
   );
 }

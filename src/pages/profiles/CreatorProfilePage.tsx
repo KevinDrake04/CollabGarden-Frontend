@@ -4,7 +4,6 @@ import { ArrowUpRight, Users } from "lucide-react";
 import {
   ApiError,
   countyNameForId,
-  isFresh,
   loadCreator,
   readCreator,
   type County,
@@ -13,6 +12,7 @@ import {
 import {
   AppNotice,
   CountyList,
+  CreatorProfileLinks,
   ProfileDetails,
   ProfileHeader,
 } from "../../components";
@@ -23,8 +23,10 @@ import {
   isAbortError,
   parseProfileId,
   useDiscoverReturn,
+  useProfileCounties,
   type ProfileLoadStatus,
 } from "./ProfileChrome";
+import { ProfileAdminControls } from "./ProfileAdminControls";
 
 function safeHttpUrl(value: string | null | undefined) {
   const trimmed = value?.trim();
@@ -41,18 +43,17 @@ function safeHttpUrl(value: string | null | undefined) {
 function CreatorProfile({
   creator,
   counties,
+  routeId,
 }: {
   creator: Creator;
   counties: County[];
+  routeId: number;
 }) {
   const name = creator.display_name.trim() || "Unnamed creator";
   const niche = creator.niche?.trim() || "";
   const bio = creator.bio?.trim() || "";
   const followerRange = creator.follower_range?.trim() || "";
   const countyName = countyNameForId(creator.county_id, counties);
-  const countyMissing = creator.county_id == null
-    ? "No county listed."
-    : "County name is unavailable.";
   const posts = (creator.sample_posts ?? []).flatMap((post, index) => {
     if (!post) return [];
     const caption = post.caption?.trim() || "";
@@ -63,63 +64,69 @@ function CreatorProfile({
 
   return (
     <>
-      <ProfileHeader
-        eyebrow="Creator"
-        name={name}
-        imageUrl={creator.photo_url || undefined}
-        summary={niche}
-        emptySummary="No niche listed."
-      >
-        <div className="mt-4">
-          <div className="mb-2 text-sm text-[var(--cg-muted)]">County</div>
-          <CountyList
-            names={countyName ? [countyName] : []}
-            missingLabel={countyMissing}
+      <div className="space-y-3">
+        <ProfileHeader
+          eyebrow="Creator"
+          name={name}
+          imageUrl={creator.photo_url || undefined}
+          summary={niche}
+        >
+          {(countyName || followerRange) && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {countyName ? (
+                <CountyList names={[countyName]} />
+              ) : null}
+              {followerRange ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--cg-border)] bg-[var(--cg-background)] px-3 py-1 text-sm font-medium text-[var(--cg-primary-dark)]">
+                  <Users size={14} className="shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />
+                  {followerRange} followers
+                </span>
+              ) : null}
+            </div>
+          )}
+          <CreatorProfileLinks links={creator.social_links} />
+        </ProfileHeader>
+        {creator.creator_id === routeId ? (
+          <ProfileAdminControls
+            key={`creator-${creator.creator_id}`}
+            accountType="creator"
+            accountId={creator.creator_id}
+            accountName={name}
           />
-        </div>
-        <div className="mt-3 flex items-center gap-1.5 text-sm text-[var(--cg-muted)]">
-          <Users size={15} className="shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />
-          <span>Followers</span>
-          <span className="font-medium text-[var(--cg-text)]">
-            {followerRange || "Not listed"}
-          </span>
-        </div>
-      </ProfileHeader>
-
-      <ProfileDetails title="About" text={bio} emptyLabel="No bio yet." />
-
-      <ProfileDetails
-        title="Sample posts"
-        emptyLabel={posts.length === 0 ? "No sample posts yet." : undefined}
-      >
-        {posts.length > 0 ? (
-          <ul className="m-0 flex list-none flex-col gap-3 p-0">
-            {posts.map((post) => (
-              <li
-                key={post.index}
-                className="rounded-xl bg-[var(--cg-background)] p-4"
-              >
-                {post.caption && (
-                  <div className="text-sm leading-relaxed break-words text-[var(--cg-text)]">
-                    {post.caption}
-                  </div>
-                )}
-                {post.href && (
-                  <a
-                    href={post.href}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={`${post.caption ? "mt-2" : ""} inline-flex items-center gap-1 text-sm font-semibold text-[var(--cg-primary-dark)] no-underline`}
-                  >
-                    View post
-                    <ArrowUpRight size={15} aria-hidden="true" />
-                  </a>
-                )}
-              </li>
-            ))}
-          </ul>
         ) : null}
-      </ProfileDetails>
+      </div>
+
+      {(bio || posts.length > 0) && (
+        <div className={`grid items-start gap-4 ${bio && posts.length > 0 ? "lg:grid-cols-2" : ""}`}>
+          {bio ? <ProfileDetails title="About" text={bio} /> : null}
+          {posts.length > 0 ? (
+            <ProfileDetails title="Sample posts">
+              <ul className={`m-0 grid list-none gap-4 p-0 ${!bio && posts.length > 1 ? "sm:grid-cols-2" : ""}`}>
+                {posts.map((post) => (
+                  <li key={post.index} className="min-w-0 border-l-4 border-[var(--cg-accent)] pl-3">
+                    {post.caption && (
+                      <p className="m-0 text-sm leading-relaxed break-words text-[var(--cg-text)]">
+                        {post.caption}
+                      </p>
+                    )}
+                    {post.href && (
+                      <a
+                        href={post.href}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={`${post.caption ? "mt-2 " : ""}inline-flex w-fit items-center gap-1 text-sm font-semibold text-[var(--cg-primary-dark)] no-underline`}
+                      >
+                        View post
+                        <ArrowUpRight size={15} aria-hidden="true" />
+                      </a>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </ProfileDetails>
+          ) : null}
+        </div>
+      )}
     </>
   );
 }
@@ -134,9 +141,9 @@ export default function CreatorProfilePage() {
     routeId ? (initial ? "ready" : "loading") : "missing",
   );
   const [creator, setCreator] = useState<Creator | null>(initial?.creator ?? null);
-  const [counties, setCounties] = useState<County[]>(initial?.counties ?? []);
   const [refreshNote, setRefreshNote] = useState("");
   const [retry, setRetry] = useState(0);
+  const counties = useProfileCounties(routeId, retry);
   const handledRetry = useRef(retry);
   const idRef = useRef(routeId);
   idRef.current = routeId;
@@ -150,11 +157,9 @@ export default function CreatorProfilePage() {
       setStatus("missing");
     } else if (saved) {
       setCreator(saved.creator);
-      setCounties(saved.counties);
       setStatus("ready");
     } else {
       setCreator(null);
-      setCounties([]);
       setStatus("loading");
     }
   }
@@ -163,16 +168,13 @@ export default function CreatorProfilePage() {
     if (!routeId) return;
     const forceRefresh = handledRetry.current !== retry;
     handledRetry.current = retry;
-    const saved = readCreator(routeId);
-    if (saved && isFresh(saved.savedAt) && !forceRefresh) return;
 
     let active = true;
     const requestedId = routeId;
-    loadCreator(requestedId)
+    loadCreator(requestedId, forceRefresh)
       .then((next) => {
         if (!active || idRef.current !== requestedId) return;
         setCreator(next.creator);
-        setCounties(next.counties);
         setStatus("ready");
         setRefreshNote("");
       })
@@ -181,7 +183,6 @@ export default function CreatorProfilePage() {
         const latest = readCreator(requestedId);
         if (latest) {
           setCreator(latest.creator);
-          setCounties(latest.counties);
           setStatus("ready");
           setRefreshNote("Couldn't refresh this profile. Showing the last results.");
           return;
@@ -201,8 +202,8 @@ export default function CreatorProfilePage() {
       {refreshNote && status === "ready" && (
         <AppNotice tone="error" message={refreshNote} onClose={() => setRefreshNote("")} />
       )}
-      {status === "ready" && creator ? (
-        <CreatorProfile creator={creator} counties={counties} />
+      {status === "ready" && creator && routeId ? (
+        <CreatorProfile creator={creator} counties={counties} routeId={routeId} />
       ) : (
         <ProfileStatus
           status={status === "ready" ? "missing" : status}

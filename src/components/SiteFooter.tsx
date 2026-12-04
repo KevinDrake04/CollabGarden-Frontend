@@ -1,89 +1,46 @@
-import { Link } from "react-router";
+import { NavLink } from "react-router";
 
-const footerGroups = [
-  {
-    title: "Explore",
-    links: [
-      { label: "Discover", to: "/discover" },
-      { label: "Creators", to: "/discover?type=creator" },
-    ],
-  },
-  {
-    title: "Counties",
-    links: [
-      { label: "Essex", to: "/discover?type=creator&county=Essex" },
-      { label: "Hudson", to: "/discover?type=creator&county=Hudson" },
-    ],
-  },
-  {
-    title: "Account",
-    links: [
-      { label: "Login", to: "/login" },
-      { label: "Sign up", to: "/signup" },
-    ],
-  },
-  {
-    title: "Legal",
-    links: [
-      { label: "Terms of Use", to: "/terms" },
-      { label: "Privacy Policy", to: "/privacy" },
-    ],
-  },
-];
+const linkClass = "cg-focus inline-flex min-h-11 items-center rounded-lg text-sm no-underline";
 
-const utilityLinkClass = "text-xs text-[var(--cg-muted)] no-underline hover:text-[var(--cg-primary-dark)]";
+function footerLinkClass(isActive: boolean) {
+  return `${linkClass} ${
+    isActive
+      ? "font-semibold text-[var(--cg-primary-dark)]"
+      : "font-medium text-[var(--cg-muted)] hover:text-[var(--cg-primary-dark)]"
+  }`;
+}
 
 export function SiteFooter() {
   return (
-    <footer className="bg-white">
-      <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 md:grid-cols-[minmax(0,1.4fr)_repeat(4,minmax(0,1fr))] md:px-8">
-        <div>
-          <p className="font-semibold text-[var(--cg-primary-dark)]">CollabGarden</p>
-          <p className="mt-2 max-w-xs text-sm text-[var(--cg-muted)]">
-            A directory for local New Jersey businesses and content creators.
-          </p>
-        </div>
-        {footerGroups.map((group) => (
-          <div key={group.title}>
-            <p className="text-sm font-semibold text-[var(--cg-text)]">{group.title}</p>
-            <ul className="mt-3 space-y-2">
-              {group.links.map((item) => (
-                <li key={item.label}>
-                  <Link
-                    to={item.to}
-                    className="text-sm text-[var(--cg-muted)] no-underline hover:text-[var(--cg-primary-dark)]"
-                  >
-                    {item.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 border-t border-[var(--cg-border)] px-4 py-4 md:px-8">
-        <p className="text-xs text-[var(--cg-muted)]">© 2026 CollabGarden</p>
+    <footer className="mt-auto border-t border-[var(--cg-border)] bg-white">
+      <div className="mx-auto flex w-full max-w-6xl flex-col px-4 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-6 md:px-8">
+        <p className="flex min-h-11 items-center text-sm text-[var(--cg-muted)]">© 2026 CollabGarden</p>
         <nav aria-label="Footer">
-          <ul className="flex flex-wrap gap-x-4 gap-y-1">
+          <ul className="flex flex-wrap items-center gap-x-4 sm:justify-end">
             <li>
-              <Link to="/" className={utilityLinkClass}>
-                Home
-              </Link>
-            </li>
-            <li>
-              <Link to="/discover" className={utilityLinkClass}>
-                Discover
-              </Link>
-            </li>
-            <li>
-              <Link to="/terms" className={utilityLinkClass}>
+              <NavLink to="/terms" className={({ isActive }) => footerLinkClass(isActive)}>
                 Terms of Use
-              </Link>
+              </NavLink>
             </li>
             <li>
-              <Link to="/privacy" className={utilityLinkClass}>
+              <NavLink to="/privacy" className={({ isActive }) => footerLinkClass(isActive)}>
                 Privacy Policy
-              </Link>
+              </NavLink>
+            </li>
+            <li>
+              <NavLink to="/contact" className={({ isActive }) => footerLinkClass(isActive)}>
+                Contact Us
+              </NavLink>
+            </li>
+            <li>
+              <a
+                href="https://www.instagram.com/collabgardennj"
+                className={`${linkClass} font-medium text-[var(--cg-muted)] hover:text-[var(--cg-primary-dark)]`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Instagram
+              </a>
             </li>
           </ul>
         </nav>
