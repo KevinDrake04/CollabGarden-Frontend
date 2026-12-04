@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router";
+import { Chip } from "@heroui/react";
 import { Pencil } from "lucide-react";
 import { AppAvatar, AppButton, AppNotice } from "../../../components";
 import {
@@ -27,7 +28,7 @@ import {
   WorkspaceAccess,
 } from "../shared/workspaceSession";
 
-const panelClass = "max-w-2xl rounded-2xl border border-[var(--cg-border)] bg-white p-6 shadow-sm";
+const panelClass = "w-full max-w-3xl rounded-2xl border border-[var(--cg-border)] bg-white p-5 shadow-sm sm:p-6";
 
 export default function BusinessAccountPage() {
   const { session, accountState, accountError, retry } = useWorkspaceSession();
@@ -201,7 +202,7 @@ function BusinessAccount({ session }: { session: Session }) {
       )}
       {(profile || listing) && (
         <section className={panelClass}>
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex min-w-0 items-center gap-4">
               <AppAvatar name={displayName || session.email}
                 imageUrl={(canEdit ? own.logo_url : profileImageUrl(listedProfile?.logo_url)) ?? undefined} size="lg" />
@@ -209,7 +210,14 @@ function BusinessAccount({ session }: { session: Session }) {
                 <h2 className="break-words text-xl font-semibold text-[var(--cg-primary-dark)]">
                   {displayName || "Business"}
                 </h2>
-                <p className="text-sm text-[var(--cg-muted)]">Business account</p>
+                <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-[var(--cg-muted)]">
+                  <span>Business account</span>
+                  {canEdit && own.status === "pending" && (
+                    <Chip size="sm" variant="soft" color="warning" className="bg-[var(--cg-warning-bg)] text-[var(--cg-warning-fg)]">
+                      Pending approval
+                    </Chip>
+                  )}
+                </p>
               </div>
             </div>
             {canEdit && !editing && (
@@ -233,9 +241,6 @@ function BusinessAccount({ session }: { session: Session }) {
               <AppNotice tone="success" message="Profile changes were saved." onClose={() => setNotice(false)} />
             </div>
           )}
-          {canEdit && own.status === "pending" && (
-            <p className="mt-4 text-sm text-[var(--cg-muted)]">Pending approval</p>
-          )}
           {canEdit && editing ? (
             <BusinessProfileForm
               email={session.email}
@@ -246,7 +251,7 @@ function BusinessAccount({ session }: { session: Session }) {
             />
           ) : (
             <>
-              <dl className="mt-6 grid gap-4 sm:grid-cols-2">
+              <dl className="mt-6 grid gap-x-8 gap-y-4 sm:grid-cols-2">
                 <AccountField label="Email">{session.email}</AccountField>
                 {displayName && <AccountField label="Name">{displayName}</AccountField>}
                 {profile?.category && <AccountField label="Category">{profile.category}</AccountField>}

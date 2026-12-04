@@ -400,8 +400,7 @@ export default function NewCampaignPage() {
   ));
 
   return (
-    <div className="-mx-12 -mt-12 flex-1 bg-[#f8f8f0] max-[700px]:-mx-5 max-[700px]:-mt-8">
-      <div className="mx-auto w-full min-w-0 max-w-3xl px-4 py-10 text-[var(--cg-text)] md:px-8 md:py-14">
+    <div className="mx-auto w-full min-w-0 max-w-3xl flex-1 px-4 py-10 text-[var(--cg-text)] md:px-8 md:py-14">
         <Link
           to="/campaigns"
           className="text-sm font-semibold text-[var(--cg-primary-dark)] no-underline"
@@ -409,7 +408,7 @@ export default function NewCampaignPage() {
           All campaigns
         </Link>
         <div className="mt-4 max-w-2xl">
-          <h1 className="font-bold tracking-tight text-[var(--cg-primary-dark)]">
+          <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">
             Post a campaign
           </h1>
           <p className="mt-3 text-base">
@@ -540,7 +539,6 @@ export default function NewCampaignPage() {
             />
           )}
         </div>
-      </div>
     </div>
   );
 }

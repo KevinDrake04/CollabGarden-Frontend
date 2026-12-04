@@ -10,6 +10,7 @@ import {
   LoadingSkeleton,
 } from "../../../components";
 import type { CampaignAccess } from "../../../api/collaborations";
+import { sectionTitleClass, textLinkClass } from "./workspaceSession";
 
 const defaultPriority = ["revision_requested", "draft", "submitted", "approved"];
 
@@ -69,8 +70,8 @@ export function DeliverableOverview({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold text-[var(--cg-primary-dark)]">{title}</h2>
-        <Link to={actionHref} className="rounded-sm text-sm font-semibold text-[var(--cg-primary-dark)] no-underline hover:underline cg-focus">
+        <h2 className={sectionTitleClass}>{title}</h2>
+        <Link to={actionHref} className={textLinkClass}>
           {actionLabel}
         </Link>
       </div>
@@ -117,33 +118,41 @@ export function DeliverableOverview({
             return (
               <article
                 key={entry.campaign.campaign_id}
-                className="min-w-0 rounded-2xl border border-[var(--cg-border)] bg-white p-4 shadow-sm"
+                className="flex h-full min-w-0 flex-col gap-3 rounded-2xl border border-[var(--cg-border)] bg-white p-4 shadow-sm"
               >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <h3 className="min-w-0 wrap-anywhere font-semibold text-[var(--cg-text)]">{entry.campaign.name}</h3>
-                  <Chip size="sm" variant="soft" color={campaignStatus.color}>
+                <div className="flex items-start gap-3">
+                  <h3 className="min-w-0 flex-1 wrap-anywhere text-lg leading-snug font-semibold text-[var(--cg-text)]">{entry.campaign.name}</h3>
+                  <Chip size="sm" variant="soft" color={campaignStatus.color} className="shrink-0">
                     {campaignStatus.label}
                   </Chip>
                 </div>
                 {entry.deliverables.length === 0 ? (
-                  <p className="mt-3 text-sm text-[var(--cg-muted)]">No deliverables yet.</p>
+                  <p className="text-sm text-[var(--cg-muted)]">No deliverables yet.</p>
                 ) : (
-                  <ul className="mt-2 divide-y divide-[var(--cg-border)]">
+                  <ul className="flex flex-col gap-1">
                     {rows.map((deliverable) => (
                       <li
                         key={deliverable.deliverable_id}
-                        className="flex flex-wrap items-center justify-between gap-2 py-2 last:pb-0"
+                        className={`flex items-start gap-3 rounded-lg px-2 py-2 ${
+                          deliverable.status === "revision_requested"
+                            ? "bg-[var(--cg-warning-bg)]"
+                            : deliverable.status === "submitted"
+                              ? "bg-[var(--cg-background)]"
+                              : ""
+                        }`}
                       >
-                        <span className="min-w-0 wrap-anywhere text-sm text-[var(--cg-text)]">
+                        <span className="min-w-0 flex-1 wrap-anywhere text-sm text-[var(--cg-text)]">
                           {deliverable.title}
                         </span>
-                        <DeliverableStatusBadge status={deliverable.status} />
+                        <span className="shrink-0">
+                          <DeliverableStatusBadge status={deliverable.status} />
+                        </span>
                       </li>
                     ))}
                   </ul>
                 )}
                 {hidden > 0 && (
-                  <p className="mt-2 text-sm text-[var(--cg-muted)]">
+                  <p className="mt-auto text-sm text-[var(--cg-muted)]">
                     {hidden} more
                   </p>
                 )}

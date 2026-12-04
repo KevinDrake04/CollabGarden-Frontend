@@ -10,9 +10,8 @@ export function CreatorProfileLinks({
   if (visible.length === 0) return null;
 
   return (
-    <div className="mt-4">
-      <div className="mb-2 text-sm text-[var(--cg-muted)]">Social</div>
-      <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+    <div className="mt-3">
+      <ul className="m-0 flex list-none flex-wrap gap-2 p-0" aria-label="Social links">
         {visible.map((link) => (
           <li key={link.id}>
             <a

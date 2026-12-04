@@ -18,6 +18,8 @@
 // GET /api/v1/campaigns?status=open is the public discovery list.
 // This is separate from the creator deliverable submission API.
 
+import { reportIfOnboardingRequired } from "./onboardingRequired";
+
 export type OfferType = "gifted" | "dining" | "paid";
 export type CampaignStatus = "draft" | "open" | "closed";
 export type DeliverableType = "post" | "story" | "reel";
@@ -145,7 +147,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 
   if (!response.ok) {
-    throw new CampaignApiError(response.status, errorMessage(response.status, body));
+    const message = errorMessage(response.status, body);
+    reportIfOnboardingRequired(response.status, message, options.token);
+    throw new CampaignApiError(response.status, message);
   }
 
   return body as T;

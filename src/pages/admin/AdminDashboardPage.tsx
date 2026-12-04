@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import {
   BadgeCheck,
@@ -72,6 +72,7 @@ import { SiteFooter } from "../../components/SiteFooter";
 import { SiteHeader } from "../auth/SiteHeader";
 import {
   dashboardPath,
+  onboardingPath,
   expireSession,
   readSession,
   readSessionExpired,
@@ -125,7 +126,15 @@ const titles: Record<Section, string> = {
   messages: "Messages",
 };
 
-const textLink = "rounded-sm text-sm font-semibold text-[var(--cg-primary-dark)] no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary-dark)]";
+const textLink = "rounded-sm text-sm font-semibold text-[var(--cg-primary-dark)] no-underline hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary-dark)]";
+const quietDangerStyle = {
+  color: "var(--cg-danger-fg)",
+  borderColor: "color-mix(in oklab, var(--cg-error) 35%, var(--cg-border))",
+  "--button-fg": "var(--cg-danger-fg)",
+  "--button-bg-hover": "var(--cg-danger-bg)",
+  "--button-bg-pressed": "var(--cg-danger-bg)",
+} as CSSProperties;
+const filterGrid = "grid items-end gap-3 md:grid-cols-2";
 const actionLink = "inline-flex min-h-9 items-center justify-center rounded-xl bg-[var(--cg-primary)] px-4 text-sm font-semibold text-white no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary-dark)]";
 
 type PendingChange =
@@ -139,7 +148,7 @@ function sectionFrom(param: string | undefined): Section | "unknown" {
   return param in sections ? (param as Section) : "unknown";
 }
 
-function sessionRoleName(role: Session["role"]) {
+function sessionRoleName(role: Exclude<Session["role"], null>) {
   if (role === "business") return "business";
   if (role === "creator") return "creator";
   return "administrator";
@@ -497,20 +506,26 @@ export default function AdminDashboardPage() {
   }
 
   function accountActions(account: AccountSummary) {
+    const approving = account.status === "pending";
     return (
-      <div className="flex flex-wrap gap-2">
+      <>
         {account.status !== "approved" && (
           <AppButton
+            size="sm"
+            variant={approving ? "primary" : "secondary"}
             isDisabled={!canManageAccounts}
-            aria-label={`${account.status === "pending" ? "Approve" : "Set approved"} ${account.name}`}
+            aria-label={`${approving ? "Approve" : "Set approved"} ${account.name}`}
             onPress={() => askAccount(account, "approved")}
           >
-            {account.status === "pending" ? "Approve" : "Set approved"}
+            {approving ? "Approve" : "Set approved"}
           </AppButton>
         )}
         {account.status !== "suspended" && (
           <AppButton
-            variant="destructive"
+            size="sm"
+            variant="neutral"
+            className="font-semibold"
+            style={quietDangerStyle}
             isDisabled={!canManageAccounts}
             aria-label={`Suspend ${account.name}`}
             onPress={() => askAccount(account, "suspended")}
@@ -518,24 +533,29 @@ export default function AdminDashboardPage() {
             Suspend
           </AppButton>
         )}
-      </div>
+      </>
     );
   }
 
   function waitlistActions(entry: WaitlistEntry) {
     const name = memberName(entry);
-    const choices: Array<{ status: WaitlistStatus; label: string; variant?: "destructive" | "secondary" }> = [
+    const choices: Array<{ status: WaitlistStatus; label: string }> = [
       { status: "invited", label: "Invite" },
       { status: "active", label: "Activate" },
-      { status: "rejected", label: "Reject", variant: "destructive" },
-      { status: "waiting", label: "Return to waitlist", variant: "secondary" },
+      { status: "rejected", label: "Reject" },
+      { status: "waiting", label: "Return to waitlist" },
     ];
+    const visible = choices.filter((choice) => choice.status !== entry.status);
+    const primary = visible.some((choice) => choice.status === "invited") ? "invited" : "active";
     return (
-      <div className="flex flex-wrap gap-2">
-        {choices.filter((choice) => choice.status !== entry.status).map((choice) => (
+      <>
+        {visible.map((choice) => (
           <AppButton
             key={choice.status}
-            variant={choice.variant}
+            size="sm"
+            variant={choice.status === "rejected" ? "neutral" : choice.status === primary ? "primary" : "secondary"}
+            className={choice.status === "rejected" ? "font-semibold" : undefined}
+            style={choice.status === "rejected" ? quietDangerStyle : undefined}
             isDisabled={!canManageWaitlist}
             aria-label={`${choice.label} ${name}`}
             onPress={() => askWaitlist(entry, choice.status)}
@@ -543,7 +563,7 @@ export default function AdminDashboardPage() {
             {choice.label}
           </AppButton>
         ))}
-      </div>
+      </>
     );
   }
 
@@ -644,14 +664,14 @@ export default function AdminDashboardPage() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[#f8f8f0] text-[var(--cg-text)]">
+    <div className="flex min-h-dvh flex-col bg-[var(--cg-background)] text-[var(--cg-text)]">
       <SiteHeader />
 
       <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-8 md:py-8">
         <div role="main" className="min-w-0 space-y-5" aria-busy={showData && sectionBusy}>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)]">
+              <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">
                 {section === "unknown" ? "Admin" : titles[section]}
               </h1>
               <p className="mt-1 text-sm text-[var(--cg-muted)]">
@@ -706,10 +726,12 @@ export default function AdminDashboardPage() {
                 <>
                   <AppNotice
                     tone="info"
-                    message={`This dashboard is for administrator accounts. You are signed in as a ${sessionRoleName(session.role)} account.`}
+                    message={session.needsOnboarding
+                      ? "This dashboard is for administrator accounts. Finish setting up your account first."
+                      : `This dashboard is for administrator accounts. You are signed in as a ${sessionRoleName(session.role)} account.`}
                   />
-                  <Link to={dashboardPath(session.role)} className={actionLink}>
-                    Go to your dashboard
+                  <Link to={session.needsOnboarding ? onboardingPath : dashboardPath(session.role)} className={actionLink}>
+                    {session.needsOnboarding ? "Finish setup" : "Go to your dashboard"}
                   </Link>
                 </>
               )}
@@ -735,7 +757,7 @@ export default function AdminDashboardPage() {
               <ResourceNotice message={data.accountRefreshError} />
               <ResourceNotice message={data.waitlistRefreshError} />
               <ResourceNotice message={data.campaignRefreshError} />
-              <div className="grid gap-4 lg:grid-cols-2">
+              <div className="grid items-start gap-4 lg:grid-cols-2">
                 <AdminStatGroup title="Accounts" busy={data.accounts.status === "loading"}>
                   {data.accounts.status === "loading" ? (
                     <LoadingSkeleton lines={2} />
@@ -845,11 +867,11 @@ export default function AdminDashboardPage() {
                   </AdminStatGroup>
                 </div>
               </div>
-              <div className="grid gap-4 lg:grid-cols-2">
+              <div className="grid items-start gap-4 lg:grid-cols-2">
                 {data.accounts.status === "ready" && (
-                  <section className="space-y-3">
+                  <section className="min-w-0 space-y-2">
                     <div className="flex items-center justify-between gap-3">
-                      <h2 className="text-lg font-semibold">Pending approvals</h2>
+                      <h2 className="text-base font-semibold text-[var(--cg-primary-dark)]">Pending approvals</h2>
                       <Link className={textLink} to="/dashboard/admin/approvals">View approvals</Link>
                     </div>
                     {data.accounts.data.pending.length === 0 ? (
@@ -863,9 +885,9 @@ export default function AdminDashboardPage() {
                   </section>
                 )}
                 {data.waitlist.status === "ready" && (
-                  <section className="space-y-3">
+                  <section className="min-w-0 space-y-2">
                     <div className="flex items-center justify-between gap-3">
-                      <h2 className="text-lg font-semibold">Waitlist</h2>
+                      <h2 className="text-base font-semibold text-[var(--cg-primary-dark)]">Waitlist</h2>
                       <Link className={textLink} to="/dashboard/admin/founding-members">View waitlist</Link>
                     </div>
                     {data.waitlist.data.length === 0 ? (
@@ -885,7 +907,7 @@ export default function AdminDashboardPage() {
           {showData && section === "approvals" && (
             <>
               {data.accounts.status === "ready" && (
-                <div className="grid gap-3 md:grid-cols-2">
+                <div className={filterGrid}>
                   <AppSelect
                     label="Account type"
                     value={accountType}
@@ -909,7 +931,7 @@ export default function AdminDashboardPage() {
                 emptyDescription={approvalEmpty.description}
                 onRetry={data.reload}
               >
-                <div className="grid gap-3">
+                <div className="grid gap-2">
                   {pendingAccounts.map(renderAccount)}
                 </div>
               </ResourceBody>
@@ -919,7 +941,7 @@ export default function AdminDashboardPage() {
           {showData && section === "founding-members" && (
             <>
               {data.waitlist.status === "ready" && (
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                <div className={`${filterGrid} xl:grid-cols-5`}>
                   <AppSelect
                     label="Role"
                     value={waitlistRole}
@@ -965,10 +987,10 @@ export default function AdminDashboardPage() {
                       { value: "county_id", label: "County" },
                     ]}
                   />
+                  <div className="md:col-span-2 xl:col-span-1">
+                    <AppSearch label="Search waitlist" value={query} onChange={setQuery} placeholder="Search name or email" />
+                  </div>
                 </div>
-              )}
-              {data.waitlist.status === "ready" && (
-                <AppSearch label="Search waitlist" value={query} onChange={setQuery} placeholder="Search name or email" />
               )}
               <ResourceNotice message={data.waitlistRefreshError} />
               {waitlistSource.status === "ready" && searchStatus(query, visibleMembers.length, "waitlist application", "waitlist applications")}
@@ -980,7 +1002,7 @@ export default function AdminDashboardPage() {
                 emptyDescription={memberEmpty.description}
                 onRetry={data.reload}
               >
-                <div className="grid gap-3">{visibleMembers.map(renderMember)}</div>
+                <div className="grid gap-2">{visibleMembers.map(renderMember)}</div>
               </ResourceBody>
             </>
           )}
@@ -991,7 +1013,7 @@ export default function AdminDashboardPage() {
                 Campaign status cannot be changed from this list.
               </p>
               {data.campaigns.status === "ready" && (
-                <div className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-4">
+                <div className={`${filterGrid} xl:grid-cols-4`}>
                   <AppSelect
                     label="Status"
                     value={campaignStatus}
@@ -1034,12 +1056,12 @@ export default function AdminDashboardPage() {
                       <caption className="sr-only">Administrator campaigns</caption>
                       <thead className="border-b border-[var(--cg-border)] text-[var(--cg-muted)]">
                         <tr>
-                          <th className="min-w-56 px-4 py-3 font-medium" scope="col">Campaign</th>
-                          <th className="w-px whitespace-nowrap px-4 py-3 font-medium" scope="col">Status</th>
-                          <th className="w-px whitespace-nowrap px-4 py-3 font-medium" scope="col">Business</th>
-                          <th className="w-px whitespace-nowrap px-4 py-3 font-medium" scope="col">Offer</th>
-                          <th className="w-px whitespace-nowrap px-4 py-3 font-medium" scope="col">Dates</th>
-                          <th className="min-w-52 px-4 py-3 font-medium" scope="col">Counties</th>
+                          <th className="min-w-56 px-3 py-2 font-medium" scope="col">Campaign</th>
+                          <th className="w-px whitespace-nowrap px-3 py-2 font-medium" scope="col">Status</th>
+                          <th className="w-px whitespace-nowrap px-3 py-2 font-medium" scope="col">Business</th>
+                          <th className="w-px whitespace-nowrap px-3 py-2 font-medium" scope="col">Offer</th>
+                          <th className="w-px whitespace-nowrap px-3 py-2 font-medium" scope="col">Dates</th>
+                          <th className="min-w-52 px-3 py-2 font-medium" scope="col">Counties</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1047,7 +1069,7 @@ export default function AdminDashboardPage() {
                           const requirements = deliverableSummary(campaign.deliverable_requirements);
                           return (
                             <tr key={campaign.campaign_id} className="border-b border-[var(--cg-border)] align-top last:border-b-0">
-                              <th className="px-4 py-3 font-semibold" scope="row">
+                              <th className="px-3 py-2.5 font-semibold" scope="row">
                                 {campaign.name}
                                 {campaign.description && (
                                   <div className="mt-1 font-normal text-[var(--cg-muted)]">{campaign.description}</div>
@@ -1058,22 +1080,22 @@ export default function AdminDashboardPage() {
                                   </div>
                                 )}
                               </th>
-                              <td className="whitespace-nowrap px-4 py-3"><AdminStatusBadge status={campaign.status} /></td>
-                              <td className="whitespace-nowrap px-4 py-3">
+                              <td className="whitespace-nowrap px-3 py-2.5"><AdminStatusBadge status={campaign.status} /></td>
+                              <td className="whitespace-nowrap px-3 py-2.5">
                                 {metaLine(Store, businessName(campaign.business_id, data.businesses), true)}
                               </td>
-                              <td className="whitespace-nowrap px-4 py-3">{offerBadge(campaign.offer_type)}</td>
-                              <td className="whitespace-nowrap px-4 py-3">
+                              <td className="whitespace-nowrap px-3 py-2.5">{offerBadge(campaign.offer_type)}</td>
+                              <td className="whitespace-nowrap px-3 py-2.5">
                                 {metaLine(Calendar, formatDateRange(campaign.starts_on, campaign.ends_on), true)}
                               </td>
-                              <td className="min-w-52 px-4 py-3">{metaLine(MapPin, countyList(campaign.county_ids, data.counties))}</td>
+                              <td className="min-w-52 px-3 py-2.5">{metaLine(MapPin, countyList(campaign.county_ids, data.counties))}</td>
                             </tr>
                           );
                         })}
                       </tbody>
                     </table>
                   </div>
-                  <div className="grid gap-3 xl:hidden">
+                  <div className="grid gap-2 xl:hidden">
                     {visibleCampaigns.map((campaign) => (
                       <AdminCampaignRow
                         key={campaign.campaign_id}
@@ -1092,7 +1114,7 @@ export default function AdminDashboardPage() {
           {showData && section === "accounts" && (
             <>
               {data.accounts.status === "ready" && (
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                <div className={`${filterGrid} xl:grid-cols-3`}>
                   <AppSelect
                     label="Status"
                     value={accountFilter}
@@ -1129,7 +1151,7 @@ export default function AdminDashboardPage() {
                 emptyDescription={accountEmpty.description}
                 onRetry={data.reload}
               >
-                <div className="grid gap-3">{visibleAccounts.map(renderAccount)}</div>
+                <div className="grid gap-2">{visibleAccounts.map(renderAccount)}</div>
               </ResourceBody>
             </>
           )}

@@ -1,3 +1,5 @@
+import { reportIfOnboardingRequired } from "./onboardingRequired";
+
 export class ProfileRequestError extends Error {
   constructor(readonly status: number, message: string) {
     super(message);
@@ -140,5 +142,7 @@ export async function profileRequest(path: string, token: string, init: RequestI
   if (response.status === 204) return null;
   const body: unknown = await response.json().catch(() => null);
   if (response.ok) return body;
-  throw new ProfileRequestError(response.status, errorDetail(body) || `API request failed: ${response.status}`);
+  const message = errorDetail(body) || `API request failed: ${response.status}`;
+  reportIfOnboardingRequired(response.status, message, token);
+  throw new ProfileRequestError(response.status, message);
 }

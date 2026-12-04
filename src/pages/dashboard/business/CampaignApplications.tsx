@@ -30,12 +30,12 @@ export function CampaignApplications({ campaignId, session }: { campaignId: numb
   const [mounted, setMounted] = useState(false);
 
   return (
-    <details className="border-t border-[var(--cg-border)] pt-3" onToggle={(event) => {
+    <details className="cg-applications border-t border-[var(--cg-border)] pt-3" onToggle={(event) => {
       const next = event.currentTarget.open;
       setOpen(next);
       if (next) setMounted(true);
     }}>
-      <summary className="w-fit cursor-pointer rounded-sm py-2 text-sm font-semibold text-[var(--cg-primary-dark)]">
+      <summary className="cg-focus flex w-fit cursor-pointer items-center gap-1.5 rounded-lg py-1 text-sm font-semibold text-[var(--cg-primary-dark)]">
         Applications and creators
       </summary>
       {mounted && <CampaignApplicationPanel campaignId={campaignId} session={session} active={open} />}
@@ -185,12 +185,12 @@ function CampaignApplicationPanel({ campaignId, session, active }: { campaignId:
               {applications.items.map((application) => {
                 const name = application.creator?.display_name || `Creator ${application.creator_id}`;
                 return (
-                  <li key={application.application_id} className="space-y-3 rounded-xl border border-[var(--cg-border)] p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Link to={`/creators/${application.creator_id}`} className={`min-w-0 break-words ${textLinkClass}`}>
+                  <li key={application.application_id} className="space-y-3 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-background)] px-3 py-2.5">
+                    <div className="flex items-start gap-3">
+                      <Link to={`/creators/${application.creator_id}`} className={`min-w-0 flex-1 break-words ${textLinkClass}`}>
                         {name}
                       </Link>
-                      <div aria-live="polite"><ApplicationStatusChip status={application.status} /></div>
+                      <div className="shrink-0" aria-live="polite"><ApplicationStatusChip status={application.status} /></div>
                     </div>
                     {application.message && <p className="whitespace-pre-wrap break-words text-sm">{application.message}</p>}
                     {decisionError?.id === application.application_id && application.status === "pending" && (

@@ -5,7 +5,7 @@ import { AppInput, AppSelect, AppTextarea, type SelectOption } from "../ui/Field
 import { AppNotice } from "../feedback/Feedback";
 import type { DeliverableWrite } from "../../api/collaborations";
 
-const cardClass = "rounded-2xl border border-[var(--cg-border)] bg-white p-5";
+const cardClass = "rounded-2xl border border-[var(--cg-border)] bg-white p-4";
 
 export const deliverableStatuses = [
   "draft",
@@ -52,7 +52,7 @@ export function DeliverableStatusBadge({ status }: { status: string }) {
         size="sm"
         variant="soft"
         color={known ? statusColors[status as DeliverableStatus] : "default"}
-        className={status === "revision_requested" ? "bg-[#f6e4c4] text-[#6d4510]" : undefined}
+        className={status === "revision_requested" ? "bg-[var(--cg-warning-bg)] text-[var(--cg-warning-fg)]" : undefined}
       >
         {deliverableStatusLabel(status)}
       </Chip>
@@ -157,12 +157,12 @@ function AttachmentLine({ attachment }: { attachment: DeliverableAttachment }) {
           href={href}
           target="_blank"
           rel="noreferrer"
-          className="break-all text-sm font-medium text-[var(--cg-primary-dark)]"
+          className="break-all text-sm font-medium leading-6 text-[var(--cg-primary-dark)]"
         >
           {label}: {attachment.url}
         </a>
       ) : (
-        <span className="break-all text-sm">
+        <span className="break-all text-sm leading-6 text-[var(--cg-text)]">
           {label}: {attachment.url}
         </span>
       )}
@@ -180,9 +180,11 @@ function AttachmentLine({ attachment }: { attachment: DeliverableAttachment }) {
 
 export function DeliverableCard({
   deliverable,
+  emphasis,
   children,
 }: {
   deliverable: DeliverableSummary;
+  emphasis?: "warning" | "accent";
   children?: ReactNode;
 }) {
   const creator = creatorLabel(deliverable);
@@ -190,22 +192,49 @@ export function DeliverableCard({
   const submitted = formatTimestamp(deliverable.submittedAt);
   const created = formatTimestamp(deliverable.createdAt);
   const updated = formatTimestamp(deliverable.updatedAt);
+  const facts = [
+    ["Campaign", deliverable.campaignName],
+    creator ? ["Creator", creator] : null,
+    ["Submitted", submitted || "Not yet"],
+    created ? ["Created", created] : null,
+    updated ? ["Updated", updated] : null,
+  ].filter((fact): fact is [string, string] => fact !== null);
 
   return (
-    <Card role="article" aria-label={title} className={`${cardClass} flex flex-col gap-3`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h3 className="break-words text-lg font-semibold text-[var(--cg-text)]">{title}</h3>
-        <DeliverableStatusBadge status={deliverable.status} />
+    <Card
+      role="article"
+      aria-label={title}
+      className={`${cardClass} flex h-full flex-col gap-3 ${
+        emphasis === "warning"
+          ? "border-l-4 border-l-[var(--cg-warning)]"
+          : emphasis === "accent"
+            ? "border-l-4 border-l-[var(--cg-primary)]"
+            : ""
+      }`}
+    >
+      <div className="flex items-start gap-3">
+        <h3 className="min-w-0 flex-1 text-lg leading-snug font-semibold wrap-anywhere text-[var(--cg-text)]">{title}</h3>
+        <span className="shrink-0">
+          <DeliverableStatusBadge status={deliverable.status} />
+        </span>
       </div>
 
-      <p className="text-sm text-[var(--cg-text)]">Campaign: {deliverable.campaignName}</p>
-      {deliverable.description && <p className="text-sm">{deliverable.description}</p>}
+      {deliverable.description && (
+        <p className="text-sm leading-6 wrap-anywhere text-[var(--cg-text)]">{deliverable.description}</p>
+      )}
 
-      <div>
-        <h4 className="text-sm font-semibold text-[var(--cg-text)]">Attachments</h4>
-        {deliverable.attachments.length === 0 ? (
-          <p className="text-sm">No attachments</p>
-        ) : (
+      <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 text-sm leading-5">
+        {facts.flatMap(([label, value]) => [
+          <dt key={`${label}-label`} className="text-[#4f625a]">{label}</dt>,
+          <dd key={`${label}-value`} className="min-w-0 font-medium wrap-anywhere text-[var(--cg-text)]">{value}</dd>,
+        ])}
+      </dl>
+
+      {deliverable.attachments.length === 0 ? (
+        <p className="text-sm leading-5 text-[#4f625a]">No attachments</p>
+      ) : (
+        <div>
+          <h4 className="text-sm font-medium leading-5 text-[#4f625a]">Attachments</h4>
           <ul className="mt-2 flex flex-col gap-2">
             {deliverable.attachments.map((attachment, index) => (
               <AttachmentLine
@@ -214,31 +243,8 @@ export function DeliverableCard({
               />
             ))}
           </ul>
-        )}
-      </div>
-
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-        {creator && (
-          <>
-            <dt>Creator</dt>
-            <dd>{creator}</dd>
-          </>
-        )}
-        <dt>Submitted</dt>
-        <dd>{submitted || "Not yet"}</dd>
-        {created && (
-          <>
-            <dt>Created</dt>
-            <dd>{created}</dd>
-          </>
-        )}
-        {updated && (
-          <>
-            <dt>Updated</dt>
-            <dd>{updated}</dd>
-          </>
-        )}
-      </dl>
+        </div>
+      )}
 
       {children}
     </Card>
@@ -526,9 +532,12 @@ export function DeliverableReview({
   const locked = Boolean(blockedReason) || disabled || pending !== null;
 
   return (
-    <DeliverableCard deliverable={deliverable}>
+    <DeliverableCard
+      deliverable={deliverable}
+      emphasis={deliverable.status === "revision_requested" ? "warning" : deliverable.status === "submitted" ? "accent" : undefined}
+    >
       {children}
-      <div className="flex flex-col gap-3 border-t border-[var(--cg-border)] pt-3">
+      <div className="mt-auto flex flex-col gap-3 rounded-xl bg-[var(--cg-background)] p-3">
         <AppTextarea
           label="Revision feedback"
           name={`revision-${deliverable.id}`}
@@ -539,7 +548,7 @@ export function DeliverableReview({
           disabled={locked}
           helper="Required for a revision request. Approve can include this comment, and it can be left blank."
         />
-        {blockedReason && <p className="text-sm">{blockedReason}</p>}
+        {blockedReason && <p className="text-sm leading-5 text-[#4f625a]">{blockedReason}</p>}
         <div className="flex flex-wrap gap-3">
           <AppButton
             isDisabled={locked}

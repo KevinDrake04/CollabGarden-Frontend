@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { Link } from "react-router";
 import { Modal } from "@heroui/react";
 import { X } from "lucide-react";
 import {
@@ -23,6 +24,7 @@ import {
   expireSession, isCurrentSession, readVerifiedAccount, sameSessionIdentity, useVerifiedAccount, watchSession, type Session,
 } from "../auth/session";
 import { CategoryTabs } from "../dashboard/shared/CategoryTabs";
+import { textLinkClass } from "../dashboard/shared/workspaceSession";
 import { useVisibleRefresh } from "../../utils/useVisibleRefresh";
 import { ApplicationStatusChip } from "./ApplicationStatus";
 
@@ -365,13 +367,37 @@ function applicationsByStatus(items: CampaignApplication[], statuses: readonly A
   return statuses.flatMap((status) => items.filter((item) => item.status === status));
 }
 
-function ApplicationCards({ items }: { items: CampaignApplication[] }) {
+function ApplicationRow({ item }: { item: CampaignApplication }) {
   return (
-    <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+    <>
+      <span className="min-w-0 flex-1 wrap-anywhere font-medium text-[var(--cg-text)]">
+        {item.campaign?.name || `Campaign ${item.campaign_id}`}
+      </span>
+      <span className="shrink-0">
+        <ApplicationStatusChip status={item.status} showContext />
+      </span>
+    </>
+  );
+}
+
+function ApplicationCards({ items, dense = false }: { items: CampaignApplication[]; dense?: boolean }) {
+  if (dense) {
+    return (
+      <ul className="divide-y divide-[var(--cg-border)] overflow-hidden rounded-2xl border border-[var(--cg-border)] bg-white">
+        {items.map((item) => (
+          <li key={item.application_id} className="flex items-start gap-3 px-4 py-3">
+            <ApplicationRow item={item} />
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  return (
+    <ul className="grid gap-3 md:grid-cols-2">
       {items.map((item) => (
-        <li key={item.application_id} className="flex min-w-0 flex-col items-start justify-between gap-3 rounded-xl border border-[var(--cg-border)] bg-white p-4">
-          <strong className="max-w-full wrap-anywhere">{item.campaign?.name || `Campaign ${item.campaign_id}`}</strong>
-          <ApplicationStatusChip status={item.status} showContext />
+        <li key={item.application_id} className="flex min-w-0 items-start gap-3 rounded-2xl border border-[var(--cg-border)] bg-white p-4">
+          <ApplicationRow item={item} />
         </li>
       ))}
     </ul>
@@ -404,10 +430,11 @@ function ApplicationStatusTabs({ items }: { items: CampaignApplication[] }) {
   );
 }
 
-export function CreatorApplicationHistory({ items, focus, limit }: {
+export function CreatorApplicationHistory({ items, focus, limit, moreHref }: {
   items: CampaignApplication[];
   focus?: readonly ApplicationStatus[];
   limit?: number;
+  moreHref?: string;
 }) {
   if (items.length === 0) {
     return <DashboardEmptyState message="You haven't applied to any campaigns yet." />;
@@ -418,11 +445,14 @@ export function CreatorApplicationHistory({ items, focus, limit }: {
     if (shown.length === 0) {
       return <p className="text-sm text-[var(--cg-muted)]">No pending or accepted applications.</p>;
     }
+    const remaining = items.length - shown.length;
     return (
       <div className="space-y-3">
-        <ApplicationCards items={shown} />
-        {items.length > shown.length && (
-          <p className="text-sm text-[var(--cg-muted)]">{items.length - shown.length} more</p>
+        <ApplicationCards items={shown} dense />
+        {remaining > 0 && (
+          moreHref
+            ? <Link to={moreHref} className={textLinkClass}>{remaining} more</Link>
+            : <p className="text-sm text-[var(--cg-muted)]">{remaining} more</p>
         )}
       </div>
     );

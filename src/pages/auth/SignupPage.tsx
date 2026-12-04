@@ -8,11 +8,12 @@ import {
   AppNotice,
 } from "../../components";
 import { signup } from "../../api/auth";
-import { AuthFrame, authCardClass } from "./AuthFrame";
+import { AuthFrame, authCardClass, authHeadingClass, authLeadClass } from "./AuthFrame";
 import { GoogleSignInButton } from "./GoogleSignInButton";
 import {
   parseSignupRole,
   RolePrompt,
+  signupRoleSummary,
   type SignupRole,
 } from "./RoleSelectModal";
 import {
@@ -21,24 +22,60 @@ import {
   useSignupCounties,
   type CompletedProfile,
 } from "./ProfileCompletionForm";
-import { dashboardPath, watchSession, writeSession } from "./session";
+import { routeForSession, watchSession, writeSession } from "./session";
 
 const manualLoginMessage =
   "Your account was created, but we couldn't sign you in automatically. Log in to continue.";
 
+const signupSteps = [
+  { id: 1, label: "Account" },
+  { id: 2, label: "Profile" },
+] as const;
+
 function StepMarks({ step }: { step: 1 | 2 }) {
   return (
-    <div className="mb-4 flex items-center gap-2" aria-label={`Step ${step} of 2`}>
-      {[1, 2].map((item) => (
-        <span
-          key={item}
-          aria-hidden="true"
-          className={`h-1 w-8 rounded-full ${
-            item <= step ? "bg-[var(--cg-primary)]" : "bg-[var(--cg-border)]"
-          }`}
-        />
-      ))}
-    </div>
+    <ol aria-label={`Step ${step} of 2`} className="mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+      {signupSteps.map((item, index) => {
+        const state = item.id < step ? "done" : item.id === step ? "current" : "upcoming";
+        return (
+          <li
+            key={item.id}
+            className="flex items-center gap-2"
+            aria-current={state === "current" ? "step" : undefined}
+          >
+            {index > 0 && (
+              <span
+                aria-hidden="true"
+                className={`h-px w-4 shrink-0 ${item.id <= step ? "bg-[var(--cg-primary)]" : "bg-[var(--cg-border)]"}`}
+              />
+            )}
+            <span
+              className={`inline-flex items-center gap-1.5 ${
+                state === "current"
+                  ? "font-semibold text-[var(--cg-primary-dark)]"
+                  : state === "done"
+                    ? "font-medium text-[var(--cg-primary)]"
+                    : "text-[var(--cg-muted)]"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`inline-flex size-6 items-center justify-center rounded-full text-xs ${
+                  state === "current"
+                    ? "bg-[var(--cg-primary)] text-white"
+                    : state === "done"
+                      ? "bg-[var(--cg-background)] text-[var(--cg-primary-dark)]"
+                      : "border border-[var(--cg-border)] text-[var(--cg-muted)]"
+                }`}
+              >
+                {item.id}
+              </span>
+              {item.label}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -125,7 +162,7 @@ function SignupForm({ role }: { role: SignupRole }) {
       }
     }
     if (session) {
-      navigate(dashboardPath(session.role), { replace: true });
+      navigate(routeForSession(session), { replace: true });
       return;
     }
     setStep(1);
@@ -133,18 +170,14 @@ function SignupForm({ role }: { role: SignupRole }) {
   }
 
   const heading = isBusiness ? "Join as a business" : "Join as a creator";
-  const summary = isBusiness
-    ? "Find and collaborate with local creators."
-    : "Connect with businesses and discover opportunities.";
+  const summary = signupRoleSummary(role);
 
   if (step === 2) {
     return (
       <div className={authCardClass}>
         <StepMarks step={2} />
-        <h1 className="font-bold tracking-tight text-[var(--cg-primary-dark)]">
-          {heading}
-        </h1>
-        <p className="mt-2 text-sm">{summary}</p>
+        <h1 className={authHeadingClass}>{heading}</h1>
+        <p className={authLeadClass}>{summary}</p>
         <ProfileCompletionForm
           role={role}
           counties={counties}
@@ -158,7 +191,6 @@ function SignupForm({ role }: { role: SignupRole }) {
             <AppButton
               type="button"
               variant="secondary"
-              className="border border-[var(--cg-border)] bg-white"
               onPress={() => {
                 if (submitting) return;
                 setSubmitError("");
@@ -180,16 +212,14 @@ function SignupForm({ role }: { role: SignupRole }) {
   return (
     <form noValidate onSubmit={onContinue} className={authCardClass}>
       <StepMarks step={1} />
-      <h1 className="font-bold tracking-tight text-[var(--cg-primary-dark)]">
-        {heading}
-      </h1>
-      <p className="mt-2 text-sm">
-        {summary}{" "}
+      <h1 className={authHeadingClass}>{heading}</h1>
+      <p className={authLeadClass}>{summary}</p>
+      <p className="mt-1 text-sm">
         <Link
           to="/signup"
           aria-disabled={locked}
           tabIndex={locked ? -1 : undefined}
-          className={`font-semibold whitespace-nowrap no-underline ${
+          className={`cg-focus font-semibold no-underline ${
             locked
               ? "pointer-events-none text-[var(--cg-muted)]"
               : "text-[var(--cg-primary-dark)]"
@@ -241,19 +271,23 @@ function SignupForm({ role }: { role: SignupRole }) {
               }}
             />
             <InputGroup.Suffix>
-              <button
-                type="button"
-                className="inline-flex cursor-pointer items-center text-[var(--cg-muted)]"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                aria-pressed={showPassword}
-                onClick={() => setShowPassword((current) => !current)}
-              >
-                {showPassword ? (
-                  <EyeOff size={18} aria-hidden="true" />
-                ) : (
-                  <Eye size={18} aria-hidden="true" />
-                )}
-              </button>
+              <span className="relative inline-flex size-[18px] shrink-0">
+                <button
+                  type="button"
+                  className="absolute top-1/2 left-1/2 z-10 inline-flex size-11 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-[var(--cg-muted)] outline-none focus:[&>span]:outline-2 focus:[&>span]:outline-offset-2 focus:[&>span]:outline-solid focus:[&>span]:outline-[var(--cg-primary-dark)]"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((current) => !current)}
+                >
+                  <span className="inline-flex size-[18px] items-center justify-center rounded-md">
+                    {showPassword ? (
+                      <EyeOff size={18} aria-hidden="true" />
+                    ) : (
+                      <Eye size={18} aria-hidden="true" />
+                    )}
+                  </span>
+                </button>
+              </span>
             </InputGroup.Suffix>
           </InputGroup>
           {passwordError && (
@@ -290,7 +324,7 @@ function SignupForm({ role }: { role: SignupRole }) {
         {completed ? (
           <Link
             to="/login"
-            className="font-semibold text-[var(--cg-primary-dark)] no-underline"
+            className="cg-focus font-semibold text-[var(--cg-primary-dark)] no-underline"
           >
             Log in to your account
           </Link>
@@ -299,7 +333,7 @@ function SignupForm({ role }: { role: SignupRole }) {
             Already have an account?{" "}
             <Link
               to="/login"
-              className="font-semibold text-[var(--cg-primary-dark)] no-underline"
+              className="cg-focus font-semibold text-[var(--cg-primary-dark)] no-underline"
             >
               Log in
             </Link>
@@ -323,7 +357,7 @@ export default function SignupPage() {
           <GoogleSignInButton returnTo="/signup" />
           <p className="mt-4 text-center text-sm">
             Already have an account?{" "}
-            <Link to="/login" className="font-semibold text-[var(--cg-primary-dark)] no-underline">
+            <Link to="/login" className="cg-focus font-semibold text-[var(--cg-primary-dark)] no-underline">
               Log in
             </Link>
           </p>

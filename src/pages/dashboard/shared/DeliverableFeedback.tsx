@@ -17,17 +17,19 @@ type History =
 function FeedbackEntry({ entry }: { entry: Feedback }) {
   const revision = entry.feedback_type === "revision_request";
   return (
-    <div className="flex flex-col gap-1 text-sm">
-      <p className="font-medium">
+    <div className={revision
+      ? "flex flex-col gap-1.5 rounded-xl border-l-2 border-l-[var(--cg-warning)] bg-[#fffcf5] px-3 py-2.5 text-sm leading-5 text-[var(--cg-text)]"
+      : "flex flex-col gap-1.5 rounded-xl bg-[var(--cg-background)] px-3 py-2.5 text-sm leading-5 text-[var(--cg-text)]"}>
+      <p className="font-semibold leading-5">
         {revision ? "Revision requested" : "Approved"}
         {revision && entry.resolved_at && " (resolved)"}
       </p>
       {entry.created_at && (
-        <time dateTime={entry.created_at} className="text-xs text-[var(--cg-muted)]">
+        <time dateTime={entry.created_at} className={revision ? "text-xs leading-4 text-[var(--cg-muted)]" : "text-xs leading-4 text-[#4f625a]"}>
           {new Date(entry.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
         </time>
       )}
-      <p className="whitespace-pre-wrap break-words">{entry.comment || "No comment."}</p>
+      <p className="whitespace-pre-wrap break-words leading-6">{entry.comment || "No comment."}</p>
     </div>
   );
 }
@@ -51,17 +53,16 @@ export function DeliverableFeedback({ deliverable, session }: { deliverable: Del
   }
 
   return (
-    <div className="group flex flex-col gap-2 border-t border-[var(--cg-border)] pt-3">
+    <div className="group flex flex-col gap-2">
       {latest && (
         <div className={historyIncludesLatest ? "group-has-[details[open]]:hidden" : undefined}>
-          <h4 className="mb-1 text-sm font-semibold">Latest feedback</h4>
           <FeedbackEntry entry={latest} />
         </div>
       )}
       <details onToggle={(event) => {
         if (event.currentTarget.open && !history) void loadHistory();
       }}>
-        <summary className="w-fit cursor-pointer text-sm font-medium text-[var(--cg-primary-dark)]">
+        <summary className="min-h-10 w-fit cursor-pointer py-2.5 text-sm font-medium leading-5 text-[var(--cg-primary-dark)] md:min-h-9 md:py-2">
           Feedback history
         </summary>
         <div className="mt-2 flex flex-col items-start gap-2" aria-live="polite">
@@ -76,9 +77,9 @@ export function DeliverableFeedback({ deliverable, session }: { deliverable: Del
             history.entries.length === 0 ? (
               <p className="text-sm">{latest ? "No additional feedback in history." : "No feedback yet."}</p>
             ) : (
-              <ul className="flex w-full flex-col gap-3">
+              <ul className="flex w-full flex-col gap-2">
                 {history.entries.map((entry) => (
-                  <li key={entry.feedback_id} className="rounded-lg bg-[var(--cg-surface)] p-3">
+                  <li key={entry.feedback_id}>
                     <FeedbackEntry entry={entry} />
                   </li>
                 ))}

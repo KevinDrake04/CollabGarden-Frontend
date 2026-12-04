@@ -7,6 +7,7 @@ import {
 import { OpportunityList, useOpportunities } from "../../campaigns/OpportunityList";
 import {
   AccountCheck,
+  sectionTitleClass,
   titleClass,
   useWorkspaceSession,
   WorkspaceAccess,
@@ -34,7 +35,7 @@ export default function CreatorOpportunitiesPage() {
     <div className="flex flex-col gap-6">
       <div className="max-w-2xl">
         <h1 className={titleClass}>Opportunities</h1>
-        <p className="mt-2 text-base text-[var(--cg-muted)]">
+        <p className="mt-2 text-sm leading-6 text-[var(--cg-muted)]">
           Apply to open campaigns from local businesses and check your application status.
         </p>
       </div>
@@ -43,7 +44,7 @@ export default function CreatorOpportunitiesPage() {
 
       {ready && (
         <section aria-label="My applications" className="flex flex-col gap-3">
-          <h2 className="text-xl font-semibold text-[var(--cg-primary-dark)]">My applications</h2>
+          <h2 className={sectionTitleClass}>My applications</h2>
           <CreatorApplicationFeedback applications={applications} />
           {applications.load.status === "ready" && (
             <CreatorApplicationHistory items={applications.load.items} />

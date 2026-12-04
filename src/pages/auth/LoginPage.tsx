@@ -4,12 +4,12 @@ import { Eye, EyeOff } from "lucide-react";
 import { InputGroup, Label, TextField } from "@heroui/react";
 import { AppButton, AppInput, AppNotice } from "../../components";
 import { AuthError, login } from "../../api/auth";
-import { AuthFrame, authCardClass } from "./AuthFrame";
+import { AuthFrame, authCardClass, authHeadingClass, authLeadClass } from "./AuthFrame";
 import { GoogleSignInButton } from "./GoogleSignInButton";
 import {
   clearSession,
-  pathAfterLogin,
   readSessionExpired,
+  routeAfterLogin,
   takeSessionExpired,
   watchSession,
   writeSession,
@@ -67,7 +67,7 @@ export default function LoginPage() {
       const requested = location.state && typeof location.state === "object" && "from" in location.state
         ? location.state.from
         : null;
-      navigate(pathAfterLogin(requested, session.role), { replace: true });
+      navigate(routeAfterLogin(session, requested), { replace: true });
     } catch (error) {
       const fallback = "Login failed. Please try again.";
       setMessage(error instanceof AuthError || error instanceof Error ? error.message || fallback : fallback);
@@ -79,10 +79,8 @@ export default function LoginPage() {
   return (
     <AuthFrame>
       <form onSubmit={onSubmit} className={authCardClass}>
-        <h1 className="font-bold tracking-tight text-[var(--cg-primary-dark)]">
-          Welcome back
-        </h1>
-        <p className="mt-2 text-sm">Log in to continue with CollabGarden.</p>
+        <h1 className={authHeadingClass}>Welcome back</h1>
+        <p className={authLeadClass}>Log in to continue with CollabGarden.</p>
 
         {expiredNotice && (
           <div className="mt-4">
@@ -129,19 +127,23 @@ export default function LoginPage() {
                 onChange={(event) => setPassword(event.target.value)}
               />
               <InputGroup.Suffix>
-                <button
-                  type="button"
-                  className="inline-flex items-center text-[var(--cg-muted)]"
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  aria-pressed={showPassword}
-                  onClick={() => setShowPassword((current) => !current)}
-                >
-                  {showPassword ? (
-                    <EyeOff size={18} aria-hidden="true" />
-                  ) : (
-                    <Eye size={18} aria-hidden="true" />
-                  )}
-                </button>
+                <span className="relative inline-flex size-[18px] shrink-0">
+                  <button
+                    type="button"
+                    className="absolute top-1/2 left-1/2 z-10 inline-flex size-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-md text-[var(--cg-muted)] outline-none focus:[&>span]:outline-2 focus:[&>span]:outline-offset-2 focus:[&>span]:outline-solid focus:[&>span]:outline-[var(--cg-primary-dark)]"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showPassword}
+                    onClick={() => setShowPassword((current) => !current)}
+                  >
+                    <span className="inline-flex size-[18px] items-center justify-center rounded-md">
+                      {showPassword ? (
+                        <EyeOff size={18} aria-hidden="true" />
+                      ) : (
+                        <Eye size={18} aria-hidden="true" />
+                      )}
+                    </span>
+                  </button>
+                </span>
               </InputGroup.Suffix>
             </InputGroup>
           </TextField>
@@ -167,7 +169,7 @@ export default function LoginPage() {
           Need an account?{" "}
           <Link
             to="/signup"
-            className="font-semibold text-[var(--cg-primary-dark)] no-underline"
+            className="cg-focus font-semibold text-[var(--cg-primary-dark)] no-underline"
           >
             Sign up
           </Link>

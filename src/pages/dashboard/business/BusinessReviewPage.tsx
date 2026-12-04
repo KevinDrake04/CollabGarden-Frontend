@@ -23,7 +23,7 @@ import {
   type CollaborationWorkspace,
   type Deliverable,
 } from "../../../api/collaborations";
-import { dashboardPath, isCurrentSession } from "../../auth/session";
+import { isCurrentSession, roleHome } from "../../auth/session";
 import { CategoryTabs } from "../shared/CategoryTabs";
 import { DeliverableFeedback } from "../shared/DeliverableFeedback";
 import { clearSessionIfUnauthorized, useRoleWorkspace } from "../shared/useRoleWorkspace";
@@ -100,7 +100,7 @@ export default function BusinessReviewPage() {
         <h1 className={`mt-3 ${titleClass}`}>
           Review deliverables
         </h1>
-        <p className="mt-2 text-base text-[var(--cg-muted)]">
+        <p className="mt-2 text-sm leading-6 text-[var(--cg-muted)]">
           Approve submitted deliverables or request a revision for this business.
         </p>
       </div>
@@ -133,8 +133,8 @@ export default function BusinessReviewPage() {
             tone="info"
             message={`This page is for business accounts. You are signed in as ${signedInAs(view.role)} account.`}
           />
-          <Link to={dashboardPath(view.role)} className={linkClass}>
-            Go to your dashboard
+          <Link to={roleHome(view.role)} className={linkClass}>
+            {view.role ? "Go to your dashboard" : "Finish setup"}
           </Link>
         </div>
       )}
@@ -318,6 +318,7 @@ function ReviewGroup({
   return (
     <Accordion
       key={status}
+      className="cg-campaign-accordion"
       allowsMultipleExpanded
       defaultExpandedKeys={groups
         .filter((group) => status === "submitted" || group.status !== "closed")
@@ -328,18 +329,22 @@ function ReviewGroup({
         return (
           <Accordion.Item key={group.id} id={String(group.id)}>
             <Accordion.Heading>
-              <Accordion.Trigger className="min-w-0 gap-3">
-                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="min-w-0 font-semibold text-base text-[var(--cg-text)]">{group.name}</span>
-                  <Chip size="sm" variant="soft" color={campaignStatus.color}>{campaignStatus.label}</Chip>
-                  <span className="text-[var(--cg-muted)]">{countLabel(group.creators, "creator with deliverables", "creators with deliverables")}</span>
-                  <span className="text-[var(--cg-muted)]">{countLabel(group.deliverables.length, singular, plural)}</span>
+              <Accordion.Trigger className="min-w-0 items-start gap-3">
+                <span className="flex min-w-0 flex-1 items-start gap-3">
+                  <span className="min-w-0 flex-1">
+                    <span className="block wrap-anywhere text-base font-semibold text-[var(--cg-text)]">{group.name}</span>
+                    <span className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm font-normal text-[var(--cg-muted)]">
+                      <span>{countLabel(group.creators, "creator with deliverables", "creators with deliverables")}</span>
+                      <span>{countLabel(group.deliverables.length, singular, plural)}</span>
+                    </span>
+                  </span>
+                  <Chip size="sm" variant="soft" color={campaignStatus.color} className="shrink-0">{campaignStatus.label}</Chip>
                 </span>
                 <Accordion.Indicator />
               </Accordion.Trigger>
             </Accordion.Heading>
             <Accordion.Panel>
-              <Accordion.Body className="flex flex-col gap-3 text-[var(--cg-text)]">
+              <Accordion.Body className="flex flex-col gap-3 px-3 pb-3 text-[var(--cg-text)]">
                 {group.deliverables.map((deliverable) => (
                   <DeliverableReview
                     key={deliverable.deliverable_id}

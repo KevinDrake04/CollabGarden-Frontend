@@ -206,7 +206,7 @@ export default function ComponentGallery() {
     <div className="w-full max-w-5xl font-sans text-[var(--cg-text)]">
       <Toast.Provider placement="top end" />
 
-      <h1 className="text-3xl font-bold">CollabGarden Components</h1>
+      <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">CollabGarden Components</h1>
       <p className="mt-2 text-sm text-[var(--cg-muted)]">
         Reusable components for future pages. These are examples, not finished
         screens.

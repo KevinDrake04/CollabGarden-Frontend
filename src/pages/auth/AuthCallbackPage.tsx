@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { AppNotice } from "../../components";
-import { AuthFrame, AuthReturnLink, authCardClass } from "./AuthFrame";
+import { AuthFrame, AuthReturnLink, authCardClass, authHeadingClass } from "./AuthFrame";
 import { consumeGoogleCallback, type GoogleEntry } from "./googleAuth";
-import { dashboardPath, watchSession, writeSession } from "./session";
+import { onboardingPath, routeForSession, watchSession, writeSession } from "./session";
 
 export default function AuthCallbackPage() {
   const navigate = useNavigate();
@@ -25,7 +25,11 @@ export default function AuthCallbackPage() {
         return;
       }
       writeSession(verified.session, verified.account);
-      navigate(dashboardPath(verified.session.role), { replace: true });
+      const destination = routeForSession(verified.session);
+      navigate(destination, {
+        replace: true,
+        state: destination === onboardingPath ? { returnTo } : null,
+      });
     }).catch((reason: unknown) => {
       if (!active) return;
       const message = reason instanceof Error ? reason.message : "Google sign-in failed. Please try again.";
@@ -43,14 +47,14 @@ export default function AuthCallbackPage() {
       <div className={authCardClass}>
         {error ? (
           <>
-            <h1 className="font-bold text-[var(--cg-primary-dark)]">Google sign-in</h1>
+            <h1 className={authHeadingClass}>Google sign-in</h1>
             <div className="mt-4">
               <AppNotice tone="error" message={error.message} />
             </div>
             <AuthReturnLink to={error.returnTo} />
           </>
         ) : (
-          <h1 role="status">Signing in with Google...</h1>
+          <h1 role="status" className={authHeadingClass}>Signing in with Google...</h1>
         )}
       </div>
     </AuthFrame>
