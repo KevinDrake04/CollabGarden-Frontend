@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { AppButton, AppNotice, DashboardEmptyState, LoadingSkeleton } from "../../../components";
 import { verifiedBusinessIds } from "../../../api/auth";
-import { listCampaigns, type Campaign } from "../../../api/campaigns";
-import { getCounties, type County } from "../../../api/directory";
-import { CampaignStack } from "./BusinessDashboard";
+import { type CampaignStatus } from "../../../api/campaigns";
+import { loadCounties, type County } from "../../../api/directory";
+import { useOwnProfile } from "../../auth/workspaceProfile";
+import { BusinessApprovalNotice } from "./BusinessApprovalNotice";
+import { CampaignGrid } from "./BusinessDashboard";
+import { useBusinessCampaigns } from "./useBusinessCampaigns";
+import { CategoryTabs } from "../shared/CategoryTabs";
 import { BusinessSwitcher, useBusinessNames, useSelectedBusiness } from "../shared/selectedBusiness";
 import {
   AccountCheck,
@@ -14,60 +18,63 @@ import {
   WorkspaceAccess,
 } from "../shared/workspaceSession";
 
-type CampaignLoad =
-  | { status: "idle" | "loading" }
-  | { status: "error"; message: string }
-  | { status: "ready"; campaigns: Campaign[]; counties: County[] };
+// Active is the open status. Draft and closed keep their own statuses.
+const campaignTabs = [
+  { id: "open", label: "Active", empty: "No active campaigns." },
+  { id: "draft", label: "Drafts", empty: "No drafts." },
+  { id: "closed", label: "Closed", empty: "No closed campaigns." },
+] as const satisfies readonly { id: CampaignStatus; label: string; empty: string }[];
 
-function isAbort(error: unknown) {
-  return error instanceof Error && error.name === "AbortError";
+type CreatedCampaign = {
+  status: CampaignStatus;
+  success: string;
+  notice: string | null;
+};
+
+function createdCampaign(state: unknown): CreatedCampaign | null {
+  if (!state || typeof state !== "object" || !("campaignCreated" in state)) return null;
+  const value = state.campaignCreated;
+  if (!value || typeof value !== "object") return null;
+  const status = "status" in value ? value.status : null;
+  const success = "success" in value ? value.success : null;
+  const notice = "notice" in value ? value.notice : null;
+  if ((status !== "draft" && status !== "open" && status !== "closed") || typeof success !== "string" || !success.trim()) {
+    return null;
+  }
+  return {
+    status,
+    success,
+    notice: typeof notice === "string" && notice.trim() ? notice : null,
+  };
 }
 
 export default function BusinessCampaignsPage() {
   const { session, accountState, accountError, retry } = useWorkspaceSession();
   const ids = session?.role === "business" ? verifiedBusinessIds(session) : [];
-  const businessKey = ids.join(",");
   const ready = accountState === "ready" && session?.role === "business";
   const { selected, choose } = useSelectedBusiness(session?.userId ?? null, ids, session?.businessId ?? null, ready);
-  const names = useBusinessNames(ready ? ids : []);
-  const [campaignLoad, setCampaignLoad] = useState<CampaignLoad>({ status: "idle" });
-  const [attempt, setAttempt] = useState(0);
+  const names = useBusinessNames(ready && ids.length > 1 ? ids : []);
+  const {
+    load: campaignLoad,
+    retry: retryCampaigns,
+    applyConfirmedClose,
+  } = useBusinessCampaigns(ready ? session : null);
+  const location = useLocation();
+  const ownBusiness = useOwnProfile(ready ? session : null, "business", true);
+  const created = createdCampaign(location.state);
+  const [campaignTab, setCampaignTab] = useState<CampaignStatus>(created?.status ?? "open");
+  const [creationNotice, setCreationNotice] = useState<CreatedCampaign | null>(created);
+  const [counties, setCounties] = useState<County[]>([]);
+  const hasBusinesses = ids.length > 0;
 
   useEffect(() => {
-    const allowed = businessKey ? businessKey.split(",").map(Number) : [];
-    if (!ready || !session || selected == null || !allowed.includes(selected)) {
-      setCampaignLoad({ status: "idle" });
-      return;
-    }
+    if (!ready || !hasBusinesses) return;
     const controller = new AbortController();
-    const businessId = selected;
-    setCampaignLoad({ status: "loading" });
-    Promise.all([
-      listCampaigns({ signal: controller.signal, token: session.accessToken }),
-      getCounties(controller.signal).catch((error: unknown) => {
-        if (isAbort(error)) throw error;
-        return [] as County[];
-      }),
-    ])
-      .then(([campaigns, counties]) => {
-        if (controller.signal.aborted) return;
-        setCampaignLoad({
-          status: "ready",
-          campaigns: campaigns
-            .filter((campaign) => campaign.business_id === businessId && allowed.includes(campaign.business_id))
-            .sort((left, right) => left.campaign_id - right.campaign_id),
-          counties,
-        });
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted || isAbort(error)) return;
-        setCampaignLoad({
-          status: "error",
-          message: error instanceof Error && error.message ? error.message : "Couldn't load campaigns.",
-        });
-      });
+    loadCounties().then((items) => {
+      if (!controller.signal.aborted) setCounties(items);
+    }).catch(() => {});
     return () => controller.abort();
-  }, [ready, session, selected, businessKey, attempt]);
+  }, [ready, hasBusinesses]);
 
   if (!session || session.role !== "business") {
     return (
@@ -80,6 +87,12 @@ export default function BusinessCampaignsPage() {
       />
     );
   }
+
+  const campaigns = campaignLoad.status === "ready"
+    ? campaignLoad.campaigns.filter((campaign) => campaign.business_id === selected)
+    : [];
+  const selectedTab = campaignTabs.find((tab) => tab.id === campaignTab) ?? campaignTabs[0];
+  const visibleCampaigns = campaigns.filter((campaign) => campaign.status === selectedTab.id);
 
   return (
     <div className="flex flex-col gap-6">
@@ -94,6 +107,27 @@ export default function BusinessCampaignsPage() {
       </div>
 
       <AccountCheck state={accountState} message={accountError} onRetry={retry} />
+      {creationNotice && (
+        <div className="space-y-3">
+          {creationNotice.success && (
+            <AppNotice
+              tone="success"
+              message={creationNotice.success}
+              onClose={() => setCreationNotice((current) => current?.notice ? { ...current, success: "" } : null)}
+            />
+          )}
+          {creationNotice.notice && (
+            <AppNotice
+              tone="info"
+              message={creationNotice.notice}
+              onClose={() => setCreationNotice((current) => current?.success ? { ...current, notice: null } : null)}
+            />
+          )}
+        </div>
+      )}
+      {ready && (
+        <BusinessApprovalNotice profile={ownBusiness} businessId={selected} />
+      )}
 
       {ready && ids.length === 0 && (
         <AppNotice
@@ -103,7 +137,7 @@ export default function BusinessCampaignsPage() {
       )}
 
       {ready && ids.length > 0 && campaignLoad.status === "loading" && (
-        <div className="grid gap-4" aria-busy="true" aria-label="Loading campaigns">
+        <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading campaigns">
           <LoadingSkeleton lines={3} />
           <LoadingSkeleton lines={3} />
         </div>
@@ -111,16 +145,37 @@ export default function BusinessCampaignsPage() {
       {ready && campaignLoad.status === "error" && (
         <div className="space-y-3">
           <AppNotice tone="error" message={campaignLoad.message} />
-          <AppButton variant="secondary" onPress={() => setAttempt((value) => value + 1)}>
+          <AppButton variant="secondary" onPress={retryCampaigns}>
             Try again
           </AppButton>
         </div>
       )}
-      {ready && campaignLoad.status === "ready" && campaignLoad.campaigns.length === 0 && (
+      {ready && campaignLoad.status === "ready" && campaigns.length === 0 && (
         <DashboardEmptyState message="No campaigns were returned for this business." />
       )}
-      {ready && campaignLoad.status === "ready" && campaignLoad.campaigns.length > 0 && (
-        <CampaignStack campaigns={campaignLoad.campaigns} counties={campaignLoad.counties} />
+      {ready && campaignLoad.status === "ready" && campaigns.length > 0 && (
+        <CategoryTabs
+          label="Campaign status"
+          categories={campaignTabs.map((tab) => ({
+            id: tab.id,
+            label: tab.label,
+            count: campaigns.filter((campaign) => campaign.status === tab.id).length,
+          }))}
+          selected={campaignTab}
+          onSelect={setCampaignTab}
+        >
+          {visibleCampaigns.length > 0 ? (
+            <CampaignGrid
+              campaigns={visibleCampaigns}
+              counties={counties}
+              session={session}
+              selectedBusinessId={selected}
+              onClosed={applyConfirmedClose}
+            />
+          ) : (
+            <DashboardEmptyState message={selectedTab.empty} />
+          )}
+        </CategoryTabs>
       )}
     </div>
   );

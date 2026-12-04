@@ -1,18 +1,29 @@
 /// <reference types="vite/client" />
 
 import { verifiedBusinessIds, type Session } from "./auth";
+import { reportIfOnboardingRequired } from "./onboardingRequired";
+import {
+  CampaignApiError, listCampaignCreators, listCampaigns, listMyApplications, readCampaign,
+  type Campaign, type CampaignApplication,
+} from "./campaigns";
 
 // Callers pass a session. Requests send its access token, and a 401 is returned
 // to the caller. A business only loads deliverables for its verified business ids.
 
-export type AttachmentType = "link" | "image";
-export type CampaignStatus = "draft" | "open" | "closed";
-export type OfferType = "gifted" | "dining" | "paid";
+type AttachmentType = "link" | "image";
 
-export type Attachment = {
+type Attachment = {
   attachment_id?: number;
   attachment_type: AttachmentType;
   url: string;
+};
+
+export type DeliverableFeedback = {
+  feedback_id: number;
+  feedback_type: "approval" | "revision_request";
+  comment?: string | null;
+  created_at?: string | null;
+  resolved_at?: string | null;
 };
 
 export type Deliverable = {
@@ -26,36 +37,30 @@ export type Deliverable = {
   created_at: string | null;
   updated_at: string | null;
   attachments: Attachment[];
+  latest_feedback?: DeliverableFeedback | null;
 };
 
-type DeliverableWrite = {
+export type DeliverableWrite = {
   title: string;
   description: string | null;
   attachments: { attachment_type: AttachmentType; url: string }[];
 };
 
-export type Campaign = {
-  campaign_id: number;
-  business_id: number;
-  name: string;
-  description: string | null;
-  status: CampaignStatus;
-  offer_type: OfferType | null;
-  starts_on: string | null;
-  ends_on: string | null;
-  county_ids: number[];
-};
+type WorkspaceCampaign = Pick<Campaign, "campaign_id" | "name" | "description"> & { status: Campaign["status"] | null };
 
 export type CampaignAccess = {
-  campaign: Campaign;
+  campaign: WorkspaceCampaign;
   deliverables: Deliverable[];
   error: string | null;
+  canCreate?: boolean;
 };
 
 export type CollaborationWorkspace = {
   session: Session;
   access: CampaignAccess[];
   creatorNames: Record<number, string>;
+  creatorId?: number;
+  incomplete?: boolean;
 };
 
 export class CollaborationApiError extends Error {
@@ -68,7 +73,7 @@ export class CollaborationApiError extends Error {
   }
 }
 
-export function isAbortError(error: unknown) {
+function isAbortError(error: unknown) {
   return error instanceof Error && error.name === "AbortError";
 }
 
@@ -76,6 +81,11 @@ export function collaborationErrorMessage(error: unknown) {
   if (error instanceof CollaborationApiError) return error.message;
   if (error instanceof Error && error.message.trim()) return error.message;
   return "Could not load deliverables.";
+}
+
+export function isUncertainDeliverableWrite(error: unknown) {
+  return !(error instanceof CollaborationApiError) || error.status === 0 || error.status === 408 ||
+    error.status >= 500 || (error.status >= 200 && error.status < 300);
 }
 
 function baseUrl() {
@@ -141,7 +151,9 @@ async function request(path: string, options: {
     }
   }
   if (!response.ok) {
-    throw new CollaborationApiError(response.status, errorMessage(response.status, body));
+    const message = errorMessage(response.status, body);
+    reportIfOnboardingRequired(response.status, message, options.token);
+    throw new CollaborationApiError(response.status, message);
   }
   return body;
 }
@@ -153,7 +165,7 @@ function optionalText(value: unknown) {
 function parseAttachment(value: unknown): Attachment | null {
   if (!isRecord(value)) return null;
   const type = value.attachment_type;
-  if ((type !== "link" && type !== "image") || typeof value.url !== "string" || !value.url.trim()) {
+  if ((type !== "link" && type !== "image") || typeof value.url !== "string") {
     return null;
   }
   return {
@@ -192,52 +204,11 @@ function parseDeliverable(value: unknown): Deliverable {
           return attachment ? [attachment] : [];
         })
       : [],
+    latest_feedback: value.latest_feedback as Deliverable["latest_feedback"],
   };
 }
 
-function parseCampaign(value: unknown): Campaign | null {
-  if (!isRecord(value)) return null;
-  const campaignId = value.campaign_id;
-  const businessId = value.business_id;
-  const name = value.name;
-  const status = value.status;
-  if (typeof campaignId !== "number" || !Number.isInteger(campaignId)) return null;
-  if (typeof businessId !== "number" || !Number.isInteger(businessId)) return null;
-  if (typeof name !== "string" || !name.trim()) return null;
-  if (status !== "draft" && status !== "open" && status !== "closed") return null;
-
-  const offer = value.offer_type;
-  return {
-    campaign_id: campaignId,
-    business_id: businessId,
-    name,
-    description: optionalText(value.description),
-    status,
-    offer_type: offer === "gifted" || offer === "dining" || offer === "paid" ? offer : null,
-    starts_on: optionalText(value.starts_on),
-    ends_on: optionalText(value.ends_on),
-    county_ids: Array.isArray(value.county_ids)
-      ? value.county_ids.filter((id): id is number => typeof id === "number" && Number.isInteger(id))
-      : [],
-  };
-}
-
-async function listCampaigns(token: string, signal?: AbortSignal) {
-  const body = await request("/api/v1/campaigns", { token, signal });
-  if (!Array.isArray(body)) {
-    throw new CollaborationApiError(200, "Campaign list was not in the expected format.");
-  }
-  const campaigns = body.flatMap((item) => {
-    const campaign = parseCampaign(item);
-    return campaign ? [campaign] : [];
-  });
-  if (body.length > 0 && campaigns.length === 0) {
-    throw new CollaborationApiError(200, "Campaign list was not in the expected format.");
-  }
-  return campaigns;
-}
-
-async function listCreatorNames(signal?: AbortSignal) {
+export async function listCreatorNames(signal: AbortSignal) {
   try {
     const body = await request("/api/v1/creators", { signal });
     const names: Record<number, string> = {};
@@ -254,104 +225,164 @@ async function listCreatorNames(signal?: AbortSignal) {
   }
 }
 
-function campaignsForAccount(campaigns: Campaign[], session: Session) {
-  if (session.role !== "business") return campaigns;
+export async function getCampaignDeliverables(campaignId: number, token: string, signal?: AbortSignal) {
+  const body = await request(`/api/v1/campaigns/${campaignId}/deliverables`, { token, signal });
+  if (!Array.isArray(body)) throw new CollaborationApiError(200, "Deliverable list was not in the expected format.");
+  return body.map(parseDeliverable).filter((item) => item.campaign_id === campaignId);
+}
+
+export async function loadCampaignDeliverables(campaigns: Campaign[], session: Session, signal?: AbortSignal) {
   const allowed = new Set(verifiedBusinessIds(session));
-  return campaigns.filter((campaign) => allowed.has(campaign.business_id));
-}
-
-async function loadCampaign(
-  campaign: Campaign,
-  token: string,
-  role: Session["role"],
-  signal?: AbortSignal,
-): Promise<CampaignAccess | null> {
-  try {
-    const body = await request(`/api/v1/campaigns/${campaign.campaign_id}/deliverables`, { token, signal });
-    if (!Array.isArray(body)) {
-      return {
-        campaign,
-        deliverables: [],
-        error: "Deliverable list was not in the expected format.",
-      };
+  return Promise.all(campaigns.filter((campaign) => allowed.has(campaign.business_id)).map(async (campaign): Promise<CampaignAccess> => {
+    try {
+      const deliverables = await getCampaignDeliverables(campaign.campaign_id, session.accessToken, signal);
+      return { campaign, deliverables, error: null };
+    } catch (error) {
+      if (isAbortError(error) || !(error instanceof CollaborationApiError) || error.status === 401) throw error;
+      return { campaign, deliverables: [], error: error.message };
     }
-    return { campaign, deliverables: body.map(parseDeliverable), error: null };
-  } catch (error) {
-    if (isAbortError(error)) throw error;
-    if (!(error instanceof CollaborationApiError)) throw error;
-    if (error.status === 401) throw error;
-    if (role !== "business" && (error.status === 403 || error.status === 404)) return null;
-    return { campaign, deliverables: [], error: error.message };
-  }
+  }));
 }
 
-export async function loadCollaborationWorkspace(
+function readFailure(result: PromiseSettledResult<unknown>) {
+  if (result.status === "fulfilled") return null;
+  const { reason } = result;
+  if (isAbortError(reason) || ((reason instanceof CampaignApiError || reason instanceof CollaborationApiError) && reason.status === 401)) {
+    throw reason;
+  }
+  return reason as unknown;
+}
+
+function accessDenied(error: unknown) {
+  return (error instanceof CampaignApiError || error instanceof CollaborationApiError) && (error.status === 403 || error.status === 404);
+}
+
+export const incompleteDeliverablesMessage = "Some assignments or deliverables could not be loaded. Try again to check for missing work.";
+
+export async function loadCreatorCampaignDeliverables(
   session: Session,
-  signal?: AbortSignal,
-  options?: { includeCreatorNames?: boolean },
+  creatorId: number,
+  signal: AbortSignal,
+  applications?: CampaignApplication[] | null,
 ) {
-  if (session.role === "business" && verifiedBusinessIds(session).length === 0) {
-    return {
-      session,
-      access: [],
-      creatorNames: {},
-    };
+  const token = session.accessToken;
+  const [campaigns, items] = await Promise.allSettled([
+    listCampaigns({ token, signal, cache: "no-store" }),
+    applications === undefined ? listMyApplications(token, signal) : applications,
+  ]);
+  readFailure(campaigns);
+  readFailure(items);
+
+  const candidates = new Map<number, WorkspaceCampaign | null>();
+  if (campaigns.status === "fulfilled") {
+    for (const campaign of campaigns.value) candidates.set(campaign.campaign_id, campaign);
+  }
+  const accepted = new Set<number>();
+  if (items.status === "fulfilled") {
+    for (const item of items.value ?? []) {
+      if (item?.creator_id !== creatorId || !Number.isInteger(item.campaign_id) || item.campaign_id < 1) continue;
+      const id = item.campaign_id;
+      if (item.status === "accepted") accepted.add(id);
+      if (candidates.get(id)) continue;
+      const summary = item.campaign;
+      const name = summary?.name?.trim();
+      const status = summary?.status;
+      const usable = name && (summary?.campaign_id == null || summary.campaign_id === id)
+        && (status === "open" || status === "closed" || status === "draft");
+      candidates.set(id, usable ? { campaign_id: id, name, description: null, status } : null);
+    }
   }
 
-  const includeCreatorNames = options?.includeCreatorNames !== false;
-  const [campaigns, creatorNames] = await Promise.all([
-    listCampaigns(session.accessToken, signal),
-    includeCreatorNames ? listCreatorNames(signal) : Promise.resolve({}),
-  ]);
-  const probed = await Promise.all(
-    campaignsForAccount(campaigns, session).map((campaign) =>
-      loadCampaign(campaign, session.accessToken, session.role, signal),
-    ),
-  );
-  const workspace: CollaborationWorkspace = {
-    session,
-    access: probed.filter((entry): entry is CampaignAccess => entry !== null),
-    creatorNames,
+  const results = await Promise.all([...candidates].map(async ([id, summary]) => {
+    const acceptedApplication = accepted.has(id);
+    const [rows, roster] = await Promise.allSettled([
+      getCampaignDeliverables(id, token, signal),
+      acceptedApplication ? [] : listCampaignCreators(id, token, signal),
+    ]);
+    const rowsError = readFailure(rows);
+    const rosterError = readFailure(roster);
+    const assigned = acceptedApplication || (roster.status === "fulfilled" && roster.value.some((item) => item?.creator_id === creatorId));
+    const deliverables = rows.status === "fulfilled" ? rows.value.filter((item) => item.creator_id === creatorId) : [];
+    // A denied read is expected for unrelated campaigns and where the roster is business-only.
+    const failed = (rows.status === "rejected" && (assigned || !accessDenied(rowsError)))
+      || (roster.status === "rejected" && !accessDenied(rosterError));
+    if (!assigned && deliverables.length === 0) return { access: null, incomplete: failed };
+
+    const details = summary ?? await readCampaign(id, token, signal).then((campaign) => campaign.name.trim() ? campaign : null).catch((reason: unknown) => {
+      readFailure({ status: "rejected", reason });
+      return null;
+    });
+    const access: CampaignAccess = {
+      campaign: details ?? { campaign_id: id, name: `Campaign #${id}`, description: null, status: null },
+      deliverables,
+      error: rows.status === "rejected" ? collaborationErrorMessage(rowsError) : null,
+      canCreate: assigned && rows.status === "fulfilled",
+    };
+    return { access, incomplete: failed };
+  }));
+  return {
+    creatorId,
+    access: results.flatMap(({ access }) => access ? [access] : []),
+    incomplete: campaigns.status === "rejected" || items.status === "rejected" || items.value === null ||
+      results.some((result) => result.incomplete),
   };
-  return workspace;
 }
 
-export function createDeliverable(
+export async function createDeliverable(
   campaignId: number,
   input: DeliverableWrite,
   token: string,
   signal?: AbortSignal,
 ) {
-  const description = input.description?.trim() ?? "";
-  const body: {
-    title: string;
-    description?: string;
-    attachments: DeliverableWrite["attachments"];
-  } = {
-    title: input.title.trim(),
-    attachments: input.attachments
-      .map((attachment) => ({
-        attachment_type: attachment.attachment_type,
-        url: attachment.url.trim(),
-      }))
-      .filter((attachment) => attachment.url),
-  };
-  if (description) body.description = description;
-
-  return request(`/api/v1/campaigns/${campaignId}/deliverables`, {
+  const created = parseDeliverable(await request(`/api/v1/campaigns/${campaignId}/deliverables`, {
     method: "POST",
-    body,
+    body: { ...input, description: input.description ?? undefined },
     token,
     signal,
-  }).then(parseDeliverable);
+  }));
+  if (created.campaign_id !== campaignId || created.status !== "draft") {
+    throw new CollaborationApiError(201, "Couldn't confirm the saved draft.");
+  }
+  return created;
 }
 
-export function submitDeliverable(deliverableId: number, token: string, signal?: AbortSignal) {
-  return request(`/api/v1/deliverables/${deliverableId}/submit`, {
+export async function submitDeliverable(deliverableId: number, token: string) {
+  const submitted = parseDeliverable(await request(`/api/v1/deliverables/${deliverableId}/submit`, {
     method: "POST",
     token,
-    signal,
-  }).then(parseDeliverable);
+  }));
+  if (submitted.deliverable_id !== deliverableId || submitted.status !== "submitted") {
+    throw new CollaborationApiError(200, "Couldn't confirm the submission.");
+  }
+  return submitted;
+}
+
+export function getDeliverable(deliverableId: number, token: string) {
+  return request(`/api/v1/deliverables/${deliverableId}`, { token }).then(parseDeliverable);
+}
+
+export async function updateDeliverable(
+  deliverableId: number,
+  input: Partial<DeliverableWrite>,
+  token: string,
+) {
+  const updated = parseDeliverable(await request(`/api/v1/deliverables/${deliverableId}`, {
+    method: "PATCH",
+    body: input,
+    token,
+  }));
+  if (updated.deliverable_id !== deliverableId) {
+    throw new CollaborationApiError(200, "Couldn't confirm the deliverable changes.");
+  }
+  return updated;
+}
+
+export async function listDeliverableFeedback(deliverableId: number, token: string) {
+  const body = await request(`/api/v1/deliverables/${deliverableId}/feedback`, { token });
+  if (!Array.isArray(body)) {
+    throw new CollaborationApiError(200, "Feedback history was not in the expected format.");
+  }
+  return body as DeliverableFeedback[];
 }
 
 export function approveDeliverable(

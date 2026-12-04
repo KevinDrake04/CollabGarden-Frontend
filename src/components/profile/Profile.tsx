@@ -1,7 +1,16 @@
-import { type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { MapPin } from "lucide-react";
-import { AppAvatar } from "../ui/Avatar";
 import { AppButton } from "../ui/Buttons";
+
+function profileInitials(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .filter((part) => /[A-Za-z]/.test(part))
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase())
+    .join("") || "?";
+}
 
 export type ProfileActionItem = {
   label: string;
@@ -23,11 +32,24 @@ export function ProfilePhoto({
   name: string;
   imageUrl?: string;
 }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const showImage = Boolean(imageUrl) && failedUrl !== imageUrl;
+
   return (
-    <div className="grid h-24 w-24 shrink-0 place-items-center" aria-hidden="true">
-      <div className="scale-[2]">
-        <AppAvatar name={name} imageUrl={imageUrl} size="lg" />
-      </div>
+    <div
+      className="grid size-24 shrink-0 place-items-center overflow-hidden rounded-full bg-[var(--cg-background)] text-2xl font-semibold text-[var(--cg-primary-dark)] ring-1 ring-[var(--cg-border)] sm:size-28"
+      aria-hidden="true"
+    >
+      {showImage ? (
+        <img
+          src={imageUrl}
+          alt=""
+          className="size-full object-cover"
+          onError={() => setFailedUrl(imageUrl ?? null)}
+        />
+      ) : (
+        profileInitials(name)
+      )}
     </div>
   );
 }
@@ -45,22 +67,28 @@ export function ProfileHeader({
   name: string;
   imageUrl?: string;
   summary?: string;
-  emptySummary: string;
+  emptySummary?: string;
   action?: ReactNode;
   children?: ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-[var(--cg-border)] bg-white p-5 shadow-sm md:p-8">
-      <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
-        <ProfilePhoto name={name} imageUrl={imageUrl} />
+    <section className="rounded-2xl border border-[var(--cg-border)] bg-white p-5 shadow-sm md:p-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+        <div className="w-fit rounded-full bg-[var(--cg-background)] p-1.5">
+          <ProfilePhoto name={name} imageUrl={imageUrl} />
+        </div>
         <div className="min-w-0 flex-1">
           <div className="text-xs font-semibold tracking-[0.16em] text-[var(--cg-primary)] uppercase">
             {eyebrow}
           </div>
-          <h1 className="mt-1 font-bold tracking-tight break-words text-[var(--cg-primary-dark)]">
+          <h1 className="mt-1 break-words text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">
             {name}
           </h1>
-          <p className="mt-2 mb-0 text-sm">{summary || emptySummary}</p>
+          {summary ? (
+            <p className="mt-1 mb-0 text-base font-medium text-[var(--cg-text)]">{summary}</p>
+          ) : emptySummary ? (
+            <p className="mt-1 mb-0 text-sm text-[var(--cg-muted)]">{emptySummary}</p>
+          ) : null}
           {children}
         </div>
         {action}
@@ -129,9 +157,11 @@ export function CountyList({
   missingLabel,
 }: {
   names: string[];
-  missingLabel: string;
+  missingLabel?: string;
 }) {
-  if (names.length === 0) return <ProfilePlaceholder>{missingLabel}</ProfilePlaceholder>;
+  if (names.length === 0) {
+    return missingLabel ? <ProfilePlaceholder>{missingLabel}</ProfilePlaceholder> : null;
+  }
 
   return (
     <ul className="m-0 flex list-none flex-wrap gap-2 p-0">

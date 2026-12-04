@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router";
-import { verifiedBusinessIds } from "../../api/auth";
 import { PublicNavbar, type NavItem } from "../../components";
 import {
-  readRememberedBusiness,
-  resolvedBusinessId,
+  accountBusinessIds,
+  selectedBusinessId,
   businessSearch,
 } from "../dashboard/shared/selectedBusiness";
-import { refreshSession, useLiveSession, type Session } from "./session";
+import { isRoleProtectedPath, onboardingPath, refreshSession, useLiveSession, useVerifiedAccount, type Session } from "./session";
+import { useOwnProfile, useWorkspaceProfile } from "./workspaceProfile";
 import { RoleSelectModal } from "./RoleSelectModal";
 
 type PageLocation = { pathname: string; search: string };
@@ -18,14 +18,19 @@ function onBusinessCampaigns(location: PageLocation) {
     || /^\/campaigns\/\d+\/edit$/.test(location.pathname);
 }
 
+function discoverType(search: string) {
+  return new URLSearchParams(search).get("type");
+}
+
 function onCreatorDirectory(location: PageLocation) {
   return location.pathname.startsWith("/creators/")
-    || (location.pathname === "/discover" && new URLSearchParams(location.search).get("type") === "creator");
+    || (location.pathname === "/discover" && discoverType(location.search) === "creator");
 }
 
 function onBusinessDirectory(location: PageLocation) {
+  const type = discoverType(location.search);
   return location.pathname.startsWith("/businesses/")
-    || (location.pathname === "/discover" && new URLSearchParams(location.search).get("type") !== "creator");
+    || (location.pathname === "/discover" && type !== "creator" && type !== "campaign");
 }
 
 const signedOutLinks: NavItem[] = [
@@ -34,19 +39,16 @@ const signedOutLinks: NavItem[] = [
   { label: "Campaigns", to: "/campaigns", end: true },
 ];
 
-function businessQuery(session: Session, search: string) {
-  const ids = verifiedBusinessIds(session);
-  const remembered = readRememberedBusiness(session.userId, ids);
-  const selected = resolvedBusinessId(new URLSearchParams(search).get("business"), ids, [
-    remembered,
-    session.businessId,
-  ]);
-  return businessSearch(selected);
-}
+function workspaceLinks(session: Session, businessId: number | null): NavItem[] {
+  if (session.needsOnboarding) {
+    return [
+      { label: "Finish setup", to: onboardingPath, end: true },
+      ...signedOutLinks,
+    ];
+  }
 
-function workspaceLinks(session: Session, search: string): NavItem[] {
   if (session.role === "business") {
-    const query = businessQuery(session, search);
+    const query = businessSearch(businessId);
     return [
       { label: "Overview", to: `/dashboard/business${query}`, end: true },
       {
@@ -60,7 +62,6 @@ function workspaceLinks(session: Session, search: string): NavItem[] {
         isCurrent: onCreatorDirectory,
       },
       { label: "Collaborations", to: `/dashboard/business/review${query}`, end: true },
-      { label: "Account", to: `/dashboard/business/account${query}`, end: true },
     ];
   }
 
@@ -74,7 +75,6 @@ function workspaceLinks(session: Session, search: string): NavItem[] {
         isCurrent: onBusinessDirectory,
       },
       { label: "My Deliverables", to: "/dashboard/creator/deliverables", end: true },
-      { label: "Account", to: "/dashboard/creator/account", end: true },
     ];
   }
 
@@ -82,31 +82,48 @@ function workspaceLinks(session: Session, search: string): NavItem[] {
     { label: "Overview", to: "/dashboard/admin", end: true },
     { label: "Approvals", to: "/dashboard/admin/approvals", end: true },
     { label: "Accounts", to: "/dashboard/admin/accounts", end: true },
-    { label: "Founding Members", to: "/dashboard/admin/founding-members", end: true },
+    { label: "Waitlist", to: "/dashboard/admin/founding-members", end: true },
     { label: "Campaigns", to: "/dashboard/admin/campaigns", end: true },
+    { label: "Messages", to: "/dashboard/admin/messages", end: true },
   ];
 }
 
 export function SiteHeader() {
   const session = useLiveSession();
-  const { search } = useLocation();
+  const account = useVerifiedAccount(session);
+  const { pathname, search } = useLocation();
+  const ownBusiness = useOwnProfile(account?.role === "business" ? session : null, "business");
+  const ids = session?.role === "business" ? accountBusinessIds(session, ownBusiness?.business_id) : [];
+  const businessId = session?.role === "business"
+    ? selectedBusinessId(session.userId, new URLSearchParams(search).get("business"), ids, ownBusiness?.business_id ?? session.businessId)
+    : null;
+  const profile = useWorkspaceProfile(session, account, businessId, ownBusiness);
+  const verifiedName = account?.role !== "business" || account.businessId === businessId || ids.length < 2
+    ? account?.displayName : undefined;
+  const accountPath = session?.role === "business" ? `/dashboard/business/account${businessSearch(businessId)}`
+    : session?.role === "creator" ? "/dashboard/creator/account" : undefined;
   const [roleModalOpen, setRoleModalOpen] = useState(false);
+  const pageVerifiesAccount = isRoleProtectedPath(pathname) || pathname === onboardingPath;
 
   useEffect(() => {
+    if (pageVerifiesAccount) return;
     const controller = new AbortController();
     refreshSession(controller.signal).catch(() => {
       // A 401 clears the stored session and marks it expired. Other failures leave it in place.
     });
     return () => controller.abort();
-  }, []);
+  }, [pageVerifiesAccount]);
 
   return (
     <>
       <header className="site-header">
         <PublicNavbar
-          links={session ? workspaceLinks(session, search) : signedOutLinks}
+          links={session ? workspaceLinks(session, businessId) : signedOutLinks}
           navLabel={session ? "Workspace" : "Public"}
-          identity={session?.email}
+          identity={account?.email || session?.email}
+          identityName={profile?.name.trim() || verifiedName || undefined}
+          identityImage={profile?.imageUrl || undefined}
+          identityTo={accountPath}
           account={session ? { label: "Log out", to: "/logout" } : { label: "Log in", to: "/login" }}
           action={
             session

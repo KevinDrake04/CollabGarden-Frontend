@@ -1,16 +1,17 @@
-import { useEffect, useState } from "react";
-import { type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { AppButton, AppNotice } from "../../../components";
-import { AuthError } from "../../../api/auth";
+import type { AccountProfile } from "../../../api/auth";
 import {
   dashboardPath,
-  expireSession,
+  isCurrentSession,
+  onboardingPath,
   readSession,
   readSessionExpired,
-  refreshSession,
+  sameSessionIdentity,
   useExpiredSessionRedirect,
-  watchSession,
+  useLiveSession,
+  verifySession,
   type Session,
 } from "../../auth/session";
 
@@ -19,64 +20,73 @@ export const titleClass =
 export const linkClass =
   "inline-flex min-h-9 items-center justify-center rounded-xl bg-[var(--cg-primary)] px-4 text-sm font-semibold text-white no-underline hover:bg-[var(--cg-primary-dark)]";
 export const textLinkClass =
-  "text-sm font-semibold text-[var(--cg-primary-dark)] no-underline";
+  "cg-focus rounded-sm text-sm font-semibold text-[var(--cg-primary-dark)] no-underline hover:underline";
+export const sectionTitleClass = "text-xl font-semibold text-[var(--cg-primary-dark)]";
 
-function isAbort(error: unknown) {
-  return error instanceof Error && error.name === "AbortError";
+export function ReadOnlyField({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-sm font-medium text-[var(--cg-text)]">{label}</span>
+      <p className="flex min-h-10 items-center wrap-anywhere rounded-xl border border-[var(--cg-border)] bg-[var(--cg-background)] px-3 py-2 text-sm leading-6 text-[var(--cg-text)]">
+        {value}
+      </p>
+    </div>
+  );
 }
 
 export function signedInAs(role: Session["role"]) {
   if (role === "admin") return "an administrator";
-  return `a ${role}`;
+  if (role === "business" || role === "creator") return `a ${role}`;
+  return "an incomplete";
 }
 
 export function useWorkspaceSession() {
   useExpiredSessionRedirect();
-  const [session, setSession] = useState<Session | null>(() => readSession());
-  const [accountState, setAccountState] = useState<"pending" | "ready" | "error">(() =>
-    readSession() ? "pending" : "ready",
-  );
-  const [accountError, setAccountError] = useState("");
+  const session = useLiveSession();
+  const [check, setCheck] = useState<
+    | { session: Session; account: AccountProfile }
+    | { session: Session; error: string }
+    | null
+  >(null);
   const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => watchSession(() => setSession(readSession())), []);
+  const userId = session?.userId;
+  const accessToken = session?.accessToken;
+  const role = session?.role;
 
   useEffect(() => {
-    const controller = new AbortController();
     const stored = readSession();
-    if (!stored) {
-      setSession(null);
-      setAccountState("ready");
-      setAccountError("");
-      return () => controller.abort();
-    }
+    setCheck(null);
+    if (!stored) return;
 
-    setAccountState("pending");
-    setAccountError("");
-    refreshSession(controller.signal)
+    const controller = new AbortController();
+    verifySession(controller.signal)
       .then((next) => {
-        if (controller.signal.aborted || !next) return;
-        setSession(next);
-        setAccountState("ready");
+        if (!controller.signal.aborted && next && isCurrentSession(next.session)) setCheck(next);
       })
       .catch((error: unknown) => {
-        if (controller.signal.aborted || isAbort(error)) return;
-        if (error instanceof AuthError && error.status === 401) {
-          expireSession();
-          return;
-        }
-        setAccountState("error");
-        setAccountError(error instanceof Error && error.message ? error.message : "Couldn't confirm this account.");
+        if (controller.signal.aborted || !isCurrentSession(stored)) return;
+        setCheck({
+          session: stored,
+          error: error instanceof Error && error.message ? error.message : "Couldn't confirm this account.",
+        });
       });
     return () => controller.abort();
-  }, [attempt]);
+  }, [userId, accessToken, role, attempt]);
 
+  const verified = check && sameSessionIdentity(check.session, session) ? check : null;
+  const confirmed = verified && "account" in verified ? verified : null;
+  const accountError = verified && "error" in verified ? verified.error : "";
+  const accountState = accountError ? "error" : session && !confirmed ? "pending" : "ready";
   return {
     session,
+    account: confirmed?.account ?? null,
     accountState,
     accountError,
-    retry: () => setAttempt((value) => value + 1),
-  };
+    retry: () => {
+      setCheck(null);
+      setAttempt((value) => value + 1);
+    },
+  } as const;
 }
 
 export function AccountCheck({
@@ -133,6 +143,16 @@ export function WorkspaceAccess({
         <h1 className={titleClass}>{title}</h1>
         <AppNotice tone="info" message={signedOut} />
         <Link to="/login" state={{ from }} className={linkClass}>Log in</Link>
+      </div>
+    );
+  }
+
+  if (session.needsOnboarding) {
+    return (
+      <div className="flex flex-col gap-4">
+        <h1 className={titleClass}>{title}</h1>
+        <AppNotice tone="info" message="Finish setting up your account before opening this page." />
+        <Link to={onboardingPath} className={linkClass}>Finish setup</Link>
       </div>
     );
   }

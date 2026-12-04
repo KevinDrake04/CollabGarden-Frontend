@@ -1,132 +1,155 @@
-import { useEffect, useState } from "react";
-import { AuthError, type AccountRole, type Session } from "../../../api/auth";
+import { useEffect, useRef, useState } from "react";
+import { verifiedBusinessIds, type Session } from "../../../api/auth";
+import { CampaignApiError } from "../../../api/campaigns";
+import { ProfileRequestError } from "../../../api/profileRequest";
 import {
   CollaborationApiError,
   collaborationErrorMessage,
-  isAbortError,
-  loadCollaborationWorkspace,
+  listCreatorNames,
+  loadCampaignDeliverables,
+  loadCreatorCampaignDeliverables,
   type CollaborationWorkspace,
 } from "../../../api/collaborations";
-import {
-  expireSession,
-  readSession,
-  readSessionExpired,
-  refreshSession,
-  useExpiredSessionRedirect,
-  watchSession,
-} from "../../auth/session";
+import { expireSession, isCurrentSession, readSessionExpired } from "../../auth/session";
+import { resolveCreatorId, useOwnProfile } from "../../auth/workspaceProfile";
+import { useVisibleRefresh } from "../../../utils/useVisibleRefresh";
+import { useBusinessCampaigns } from "../business/useBusinessCampaigns";
+import { useSelectedBusiness } from "./selectedBusiness";
+import { useWorkspaceSession } from "./workspaceSession";
 
 type RoleWorkspaceView =
   | { kind: "checking" }
   | { kind: "signed-out"; expired: boolean }
-  | { kind: "wrong-role"; role: AccountRole }
+  | { kind: "wrong-role"; role: Session["role"] }
   | { kind: "loading" }
   | { kind: "error"; message: string }
-  | { kind: "ready" };
+  | { kind: "ready"; workspace: CollaborationWorkspace };
 
-function unauthorized(error: unknown) {
-  return (error instanceof CollaborationApiError || error instanceof AuthError) && error.status === 401;
-}
-
-export function clearSessionIfUnauthorized(error: unknown) {
-  if (!unauthorized(error)) return false;
-  expireSession();
+export function clearSessionIfUnauthorized(error: unknown, session: Session) {
+  if (!(error instanceof CollaborationApiError || error instanceof CampaignApiError || error instanceof ProfileRequestError) || error.status !== 401) {
+    return false;
+  }
+  expireSession(session);
   return true;
 }
 
-function failureMessage(error: unknown) {
-  if (error instanceof AuthError) return error.message || "Could not confirm this account.";
-  return collaborationErrorMessage(error);
-}
+type WorkspaceLoad = { kind: "error"; message: string }
+  | { kind: "ready"; access: CollaborationWorkspace["access"]; creatorId?: number; incomplete?: boolean };
 
-// Refresh the stored session, then load deliverables for this role.
 export function useRoleWorkspace(expectedRole: "creator" | "business") {
-  useExpiredSessionRedirect();
+  const account = useWorkspaceSession();
+  const session = account.session;
+  const active = account.accountState === "ready" && session?.role === expectedRole ? session : null;
+  const business = active?.role === "business" ? active : null;
+  const ids = business ? verifiedBusinessIds(business) : [];
+  const { selected, choose } = useSelectedBusiness(business?.userId ?? null, ids, business?.businessId ?? null, !!business);
+  const { load: campaignLoad, retry: retryCampaigns } = useBusinessCampaigns(business);
+  const campaigns = campaignLoad.status === "ready" ? campaignLoad.campaigns : null;
   const [retry, setRetry] = useState(0);
-  const [session, setSession] = useState<Session | null>(() => readSession());
-  const [view, setView] = useState<RoleWorkspaceView>(() =>
-    readSession() ? { kind: "checking" } : { kind: "signed-out", expired: readSessionExpired() },
-  );
-  const [workspace, setWorkspace] = useState<CollaborationWorkspace | null>(null);
+  const generation = useRef(0);
+  const flight = useRef<AbortController | null>(null);
+  const [result, setResult] = useState<{ session: Session; businessId: number | null; load: WorkspaceLoad } | null>(null);
+  const [names, setNames] = useState<{ session: Session; items: CollaborationWorkspace["creatorNames"] } | null>(null);
+  const load = result?.session === active && result.businessId === selected ? result.load : null;
+  const hasBusiness = selected != null;
+  const creatorId = account.account?.creatorId ?? null;
+  const ownCreator = useOwnProfile(active?.role === "creator" ? active : null, "creator");
 
   useEffect(() => {
-    return watchSession(() => {
-      const next = readSession();
-      setSession(next);
-      if (!next) {
-        setWorkspace(null);
-        setView({ kind: "signed-out", expired: readSessionExpired() });
-      }
-    });
-  }, []);
-
-  useEffect(() => {
+    if (!business || !hasBusiness) return;
     const controller = new AbortController();
-    let ignore = false;
+    listCreatorNames(controller.signal).then((items) => {
+      if (!controller.signal.aborted && isCurrentSession(business)) setNames({ session: business, items });
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [business, hasBusiness]);
 
-    async function run() {
-      const stored = readSession();
-      if (!stored) {
-        if (ignore) return;
-        setSession(null);
-        setWorkspace(null);
-        setView({ kind: "signed-out", expired: readSessionExpired() });
-        return;
-      }
-
-      setView({ kind: "checking" });
-      try {
-        const next = await refreshSession(controller.signal);
-        if (ignore) return;
-        setSession(next);
-        if (!next) {
-          setSession(null);
-          setWorkspace(null);
-          setView({ kind: "signed-out", expired: true });
-          return;
-        }
-        if (next.role !== expectedRole) {
-          setWorkspace(null);
-          setView({ kind: "wrong-role", role: next.role });
-          return;
-        }
-        setView({ kind: "loading" });
-        const loaded = await loadCollaborationWorkspace(next, controller.signal);
-        if (ignore || !readSession()) return;
-        setWorkspace(loaded);
-        setView({ kind: "ready" });
-      } catch (error) {
-        if (ignore || controller.signal.aborted || isAbortError(error)) return;
-        if (unauthorized(error)) {
-          expireSession();
-          setSession(null);
-          setWorkspace(null);
-          setView({ kind: "signed-out", expired: true });
-          return;
-        }
-        setWorkspace(null);
-        setView({ kind: "error", message: failureMessage(error) });
-      }
+  async function loadWorkspace(signal: AbortSignal, seen: number) {
+    if (!active || (active.role === "business" && (!campaigns || selected == null))) return;
+    const request = campaigns && active.role === "business"
+      ? loadCampaignDeliverables(campaigns.filter((campaign) => campaign.business_id === selected), active, signal)
+        .then((access) => ({ access }))
+      : resolveCreatorId(active, creatorId).then((id) => loadCreatorCampaignDeliverables(active, id, signal));
+    try {
+      const data = await request;
+      if (signal.aborted || !isCurrentSession(active) || seen !== generation.current) return;
+      setResult({ session: active, businessId: selected, load: { kind: "ready", ...data } });
+    } catch (error: unknown) {
+      if (signal.aborted || !isCurrentSession(active) || seen !== generation.current || clearSessionIfUnauthorized(error, active)) return;
+      setResult((current) => current?.session === active && current.businessId === selected && current.load.kind === "ready"
+        ? current
+        : { session: active, businessId: selected, load: { kind: "error", message: collaborationErrorMessage(error) } });
     }
+  }
 
-    void run();
-    return () => {
-      ignore = true;
-      controller.abort();
-    };
-  }, [expectedRole, retry]);
+  useEffect(() => {
+    if (!active || (active.role === "business" && (!campaigns || selected == null))) {
+      generation.current += 1;
+      flight.current?.abort();
+      flight.current = null;
+      return;
+    }
+    const controller = new AbortController();
+    flight.current?.abort();
+    flight.current = controller;
+    const seen = ++generation.current;
+    void loadWorkspace(controller.signal, seen).finally(() => {
+      if (flight.current === controller) flight.current = null;
+    });
+    return () => controller.abort();
+  }, [active, campaigns, selected, retry, creatorId]);
+
+  useVisibleRefresh((signal) => {
+    if (flight.current && !flight.current.signal.aborted) return;
+    const controller = new AbortController();
+    flight.current = controller;
+    const seen = generation.current;
+    return loadWorkspace(AbortSignal.any([signal, controller.signal]), seen).finally(() => {
+      if (flight.current === controller) flight.current = null;
+    });
+  }, active != null && (active.role === "creator" || (campaigns != null && selected != null)));
 
   function updateAccess(
     update: (access: CollaborationWorkspace["access"]) => CollaborationWorkspace["access"],
   ) {
-    setWorkspace((current) => (current ? { ...current, access: update(current.access) } : current));
+    if (!active || !isCurrentSession(active)) return;
+    generation.current += 1;
+    flight.current?.abort();
+    setResult((current) => current?.session === active && current.businessId === selected && current.load.kind === "ready"
+      ? { ...current, load: { ...current.load, access: update(current.load.access) } }
+      : current);
   }
 
-  return {
-    view,
-    session,
-    workspace,
-    reload: () => setRetry((value) => value + 1),
-    updateAccess,
-  };
+  function reload() {
+    generation.current += 1;
+    flight.current?.abort();
+    setResult(null);
+    if (account.accountState === "error") account.retry();
+    else if (business) retryCampaigns();
+    else setRetry((value) => value + 1);
+  }
+
+  let view: RoleWorkspaceView;
+  if (!session) view = { kind: "signed-out", expired: readSessionExpired() };
+  else if (account.accountState === "pending") view = { kind: "checking" };
+  else if (account.accountState === "error") view = { kind: "error", message: account.accountError };
+  else if (!active) view = { kind: "wrong-role", role: session.role };
+  else if (business && campaignLoad.status === "error") view = { kind: "error", message: campaignLoad.message };
+  else if (load?.kind === "error") view = load;
+  else if (load?.kind === "ready" || (business && !hasBusiness)) {
+    const ownName = ownCreator?.display_name.trim() || account.account?.displayName;
+    const creatorNames = names?.session === session ? names.items : {};
+    view = {
+      kind: "ready",
+      workspace: {
+        session,
+        access: load?.access ?? [],
+        creatorId: load?.creatorId,
+        incomplete: load?.incomplete,
+        creatorNames: load?.creatorId != null && ownName ? { [load.creatorId]: ownName } : creatorNames,
+      },
+    };
+  } else view = { kind: "loading" };
+
+  return { view, reload, updateAccess, active, ids, selected, choose };
 }

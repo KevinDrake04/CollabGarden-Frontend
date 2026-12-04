@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { AppSelect } from "../../../components";
-import { getBusinesses } from "../../../api/campaigns";
+import { verifiedBusinessIds, type Session } from "../../../api/auth";
+import { loadBusinesses } from "../../../api/directory";
 
 const selectionKey = "collabgarden.selectedBusiness";
 
@@ -21,7 +22,7 @@ export function rememberBusiness(userId: string, businessId: number) {
   sessionStorage.setItem(selectionKey, JSON.stringify({ userId, businessId }));
 }
 
-export function resolvedBusinessId(
+function resolvedBusinessId(
   raw: string | null,
   ids: number[],
   fallbacks: Array<number | null>,
@@ -40,6 +41,16 @@ export function businessSearch(id: number | null) {
   return id == null ? "" : `?business=${id}`;
 }
 
+export function accountBusinessIds(session: Session, ownId?: number) {
+  const ids = verifiedBusinessIds(session);
+  if (ownId != null && !ids.includes(ownId)) ids.push(ownId);
+  return ids;
+}
+
+export function selectedBusinessId(userId: string, raw: string | null, ids: number[], preferred: number | null) {
+  return resolvedBusinessId(raw, ids, [readRememberedBusiness(userId, ids), preferred]);
+}
+
 // Keeps a verified business id in ?business= and in this browser for the signed-in user.
 export function useSelectedBusiness(
   userId: string | null,
@@ -48,9 +59,8 @@ export function useSelectedBusiness(
   enabled = true,
 ) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const remembered = enabled && userId ? readRememberedBusiness(userId, ids) : null;
-  const selected = enabled
-    ? resolvedBusinessId(searchParams.get("business"), ids, [remembered, preferred])
+  const selected = enabled && userId
+    ? selectedBusinessId(userId, searchParams.get("business"), ids, preferred)
     : null;
 
   useEffect(() => {
@@ -84,7 +94,7 @@ export function useBusinessNames(ids: number[]) {
     }
     const allowed = key.split(",").map(Number);
     const controller = new AbortController();
-    getBusinesses(controller.signal)
+    loadBusinesses()
       .then((businesses) => {
         if (controller.signal.aborted) return;
         const next = new Map<number, string>();

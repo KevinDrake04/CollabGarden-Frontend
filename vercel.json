@@ -1,4 +1,12 @@
 {
+  "headers": [
+    {
+      "source": "/auth/callback",
+      "headers": [
+        { "key": "Referrer-Policy", "value": "no-referrer" }
+      ]
+    }
+  ],
   "rewrites": [
     {
       "source": "/(.*)",

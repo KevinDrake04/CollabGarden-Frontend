@@ -1,26 +1,35 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import {
   BadgeCheck,
   Ban,
+  Calendar,
   ClipboardCheck,
+  ClipboardList,
   Clock,
   LayoutDashboard,
   Mail,
+  MapPin,
   Megaphone,
+  RotateCw,
   Sparkles,
-  Users,
+  Store,
+  type LucideIcon,
 } from "lucide-react";
 import {
   AdminCampaignRow,
   AdminEmptyState,
   AdminStatCard,
+  AdminStatGroup,
   AdminStatusBadge,
   AppButton,
+  AppCountySelect,
+  AppDateField,
   AppNotice,
   AppSearch,
   AppSelect,
   AppTextarea,
+  CompensationBadge,
   ConfirmDialog,
   FoundingMemberCard,
   LoadingSkeleton,
@@ -29,6 +38,7 @@ import {
 } from "../../components";
 import { AuthError } from "../../api/auth";
 import type { County } from "../../api/directory";
+import { profileImageUrl } from "../../api/profileRequest";
 import {
   AdminApiError,
   setAccountStatus,
@@ -58,9 +68,11 @@ import {
   offerLabel,
   roleLabel,
 } from "./format";
+import { SiteFooter } from "../../components/SiteFooter";
 import { SiteHeader } from "../auth/SiteHeader";
 import {
   dashboardPath,
+  onboardingPath,
   expireSession,
   readSession,
   readSessionExpired,
@@ -69,14 +81,36 @@ import {
   watchSession,
   type Session,
 } from "../auth/session";
+import { AdminMessages } from "./AdminMessages";
 import { useAdminData, type Resource } from "./useAdminData";
+import { useVisibleRefresh } from "../../utils/useVisibleRefresh";
+
+function shownCount(status: Resource<unknown>["status"], count: number) {
+  return status === "ready" ? count : "-";
+}
+
+function shownDetail(status: Resource<unknown>["status"], detail: string) {
+  return status === "ready" ? detail : "Not available";
+}
+
+function accountProfilePath(account: AccountSummary) {
+  const section = account.account_type === "creator" ? "creators" : "businesses";
+  return `/${section}/${account.account_id}`;
+}
+
+function accountImage(account: AccountSummary, businesses: BusinessName[]) {
+  if (account.account_type !== "business") return undefined;
+  const logo = businesses.find((business) => business.business_id === account.account_id)?.logo_url;
+  return profileImageUrl(logo) ?? undefined;
+}
 
 const sections = {
-  overview: "Pending approvals, founding members, and campaigns.",
+  overview: "Pending approvals, the waitlist, and campaigns.",
   approvals: "Business and creator accounts waiting for a decision.",
-  "founding-members": "Founding member waitlist.",
+  "founding-members": "Manage creator and business waitlist applications.",
   campaigns: "Campaigns across CollabGarden.",
   accounts: "Pending, approved, and suspended accounts.",
+  messages: "Messages submitted through Contact Us.",
 } as const;
 
 type Section = keyof typeof sections;
@@ -86,12 +120,21 @@ type ListKind = "approvals" | "accounts" | "members" | "campaigns";
 const titles: Record<Section, string> = {
   overview: "Overview",
   approvals: "Pending approvals",
-  "founding-members": "Founding Members",
+  "founding-members": "Waitlist",
   campaigns: "Campaigns",
   accounts: "Accounts",
+  messages: "Messages",
 };
 
-const textLink = "rounded-sm text-sm font-semibold text-[var(--cg-primary-dark)] no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary-dark)]";
+const textLink = "rounded-sm text-sm font-semibold text-[var(--cg-primary-dark)] no-underline hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary-dark)]";
+const quietDangerStyle = {
+  color: "var(--cg-danger-fg)",
+  borderColor: "color-mix(in oklab, var(--cg-error) 35%, var(--cg-border))",
+  "--button-fg": "var(--cg-danger-fg)",
+  "--button-bg-hover": "var(--cg-danger-bg)",
+  "--button-bg-pressed": "var(--cg-danger-bg)",
+} as CSSProperties;
+const filterGrid = "grid items-end gap-3 md:grid-cols-2";
 const actionLink = "inline-flex min-h-9 items-center justify-center rounded-xl bg-[var(--cg-primary)] px-4 text-sm font-semibold text-white no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary-dark)]";
 
 type PendingChange =
@@ -105,7 +148,7 @@ function sectionFrom(param: string | undefined): Section | "unknown" {
   return param in sections ? (param as Section) : "unknown";
 }
 
-function sessionRoleName(role: Session["role"]) {
+function sessionRoleName(role: Exclude<Session["role"], null>) {
   if (role === "business") return "business";
   if (role === "creator") return "creator";
   return "administrator";
@@ -119,7 +162,7 @@ function sessionFailure(error: unknown) {
 }
 
 function memberName(entry: WaitlistEntry) {
-  return entry.name || entry.owner_name || "Unnamed founding member";
+  return entry.name || entry.owner_name || "Unnamed waitlist application";
 }
 
 function memberDetails(entry: WaitlistEntry, counties: County[]) {
@@ -129,23 +172,41 @@ function memberDetails(entry: WaitlistEntry, counties: County[]) {
   ];
   if (entry.owner_name && entry.owner_name !== entry.name) lines.push(`Owner: ${entry.owner_name}`);
   if (entry.niche_or_category) lines.push(entry.niche_or_category);
-  if (entry.created_at) lines.push(`Added ${formatDate(entry.created_at)}`);
+  if (entry.created_at) lines.push(`Joined waitlist ${formatDate(entry.created_at)}`);
   if (entry.invited_at) lines.push(`Invited ${formatDate(entry.invited_at)}`);
   if (entry.activated_at) lines.push(`Activated ${formatDate(entry.activated_at)}`);
   if (entry.updated_at) lines.push(`Updated ${formatDate(entry.updated_at)}`);
   return lines;
 }
 
+function metaLine(icon: LucideIcon, text: string, nowrap = false) {
+  const Icon = icon;
+  return (
+    <span className={`inline-flex items-center gap-1.5 ${nowrap ? "whitespace-nowrap" : "min-w-0"}`}>
+      <Icon size={15} className="shrink-0 text-[var(--cg-primary)]" aria-hidden="true" />
+      <span className={nowrap ? "whitespace-nowrap" : "min-w-0"}>{text}</span>
+    </span>
+  );
+}
+
+function offerBadge(value: string | null) {
+  if (value === "paid" || value === "gifted" || value === "dining") {
+    return <CompensationBadge offer={value} />;
+  }
+  return offerLabel(value);
+}
+
 function campaignDetail(campaign: CampaignRecord, counties: County[], businesses: BusinessName[]) {
-  const parts = [
-    businessName(campaign.business_id, businesses),
-    offerLabel(campaign.offer_type),
-    formatDateRange(campaign.starts_on, campaign.ends_on),
-    countyList(campaign.county_ids, counties),
-  ];
   const requirements = deliverableSummary(campaign.deliverable_requirements);
-  if (requirements) parts.push(requirements);
-  return parts.join(" · ");
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+      {metaLine(Store, businessName(campaign.business_id, businesses))}
+      {metaLine(Calendar, formatDateRange(campaign.starts_on, campaign.ends_on))}
+      {metaLine(MapPin, countyList(campaign.county_ids, counties))}
+      {offerBadge(campaign.offer_type)}
+      {requirements ? metaLine(ClipboardList, requirements) : null}
+    </div>
+  );
 }
 
 function byName<T extends { name: string }>(items: T[]) {
@@ -156,18 +217,18 @@ function listEmpty(kind: ListKind, search: string, filtered: boolean) {
   if (search.trim()) {
     if (kind === "approvals") return { title: "No matching approvals", description: "No pending accounts match this search." };
     if (kind === "accounts") return { title: "No matching accounts", description: "No accounts match this search." };
-    if (kind === "members") return { title: "No matching founding members", description: "No founding members match this search." };
+    if (kind === "members") return { title: "No matching waitlist applications", description: "No waitlist applications match this search." };
     return { title: "No matching campaigns", description: "No campaigns match this search." };
   }
   if (filtered) {
     if (kind === "approvals") return { title: "No matching approvals", description: "No pending accounts match this filter." };
     if (kind === "accounts") return { title: "No matching accounts", description: "No accounts match this filter." };
-    if (kind === "members") return { title: "No matching founding members", description: "No founding members match this filter." };
+    if (kind === "members") return { title: "No matching waitlist applications", description: "No waitlist applications match this filter." };
     return { title: "No matching campaigns", description: "No campaigns match this filter." };
   }
   if (kind === "approvals") return { title: "No pending accounts", description: "Accounts with status pending will show up here." };
   if (kind === "accounts") return { title: "No accounts", description: "The administrator list is empty." };
-  if (kind === "members") return { title: "No founding members", description: "The waitlist is empty." };
+  if (kind === "members") return { title: "No waitlist applications", description: "The waitlist is empty." };
   return { title: "No campaigns", description: "The administrator list is empty." };
 }
 
@@ -216,31 +277,6 @@ function ResourceBody({
   }
   if (isEmpty) return <AdminEmptyState title={emptyTitle} description={emptyDescription} />;
   return children;
-}
-
-function DateField({
-  label,
-  value,
-  onChange,
-  disabled,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <label className="flex flex-col gap-1.5 text-sm font-medium text-[var(--cg-text)]">
-      {label}
-      <input
-        type="date"
-        value={value}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.value)}
-        className="rounded-xl border border-[var(--cg-border)] bg-white px-3 py-2 text-sm font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary-dark)] disabled:opacity-60"
-      />
-    </label>
-  );
 }
 
 function MemberLink({ href }: { href: string }) {
@@ -296,6 +332,8 @@ export default function AdminDashboardPage() {
   const [reviewNote, setReviewNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [actionNotice, setActionNotice] = useState<Notice | null>(null);
+  const [messagesReload, setMessagesReload] = useState(0);
+  const [messagesLoading, setMessagesLoading] = useState(false);
   const mounted = useRef(true);
   const lock = useRef(false);
 
@@ -381,6 +419,11 @@ export default function AdminDashboardPage() {
     campaignActive,
     campaignQuery,
   });
+  const accountActivityVisible = section === "overview" || section === "approvals" || section === "accounts";
+  useVisibleRefresh(
+    (signal) => data.refreshAccounts(signal),
+    adminSession != null && preview == null && accountActivityVisible && pending == null && !busy,
+  );
 
   const showData = preview != null || adminSession != null;
   const canManageAccounts = adminSession != null && preview == null && data.accounts.status === "ready" && !busy;
@@ -463,20 +506,26 @@ export default function AdminDashboardPage() {
   }
 
   function accountActions(account: AccountSummary) {
+    const approving = account.status === "pending";
     return (
-      <div className="flex flex-wrap gap-2">
+      <>
         {account.status !== "approved" && (
           <AppButton
+            size="sm"
+            variant={approving ? "primary" : "secondary"}
             isDisabled={!canManageAccounts}
-            aria-label={`${account.status === "pending" ? "Approve" : "Set approved"} ${account.name}`}
+            aria-label={`${approving ? "Approve" : "Set approved"} ${account.name}`}
             onPress={() => askAccount(account, "approved")}
           >
-            {account.status === "pending" ? "Approve" : "Set approved"}
+            {approving ? "Approve" : "Set approved"}
           </AppButton>
         )}
         {account.status !== "suspended" && (
           <AppButton
-            variant="destructive"
+            size="sm"
+            variant="neutral"
+            className="font-semibold"
+            style={quietDangerStyle}
             isDisabled={!canManageAccounts}
             aria-label={`Suspend ${account.name}`}
             onPress={() => askAccount(account, "suspended")}
@@ -484,24 +533,29 @@ export default function AdminDashboardPage() {
             Suspend
           </AppButton>
         )}
-      </div>
+      </>
     );
   }
 
   function waitlistActions(entry: WaitlistEntry) {
     const name = memberName(entry);
-    const choices: Array<{ status: WaitlistStatus; label: string; variant?: "destructive" | "secondary" }> = [
+    const choices: Array<{ status: WaitlistStatus; label: string }> = [
       { status: "invited", label: "Invite" },
       { status: "active", label: "Activate" },
-      { status: "rejected", label: "Reject", variant: "destructive" },
-      { status: "waiting", label: "Return to waiting", variant: "secondary" },
+      { status: "rejected", label: "Reject" },
+      { status: "waiting", label: "Return to waitlist" },
     ];
+    const visible = choices.filter((choice) => choice.status !== entry.status);
+    const primary = visible.some((choice) => choice.status === "invited") ? "invited" : "active";
     return (
-      <div className="flex flex-wrap gap-2">
-        {choices.filter((choice) => choice.status !== entry.status).map((choice) => (
+      <>
+        {visible.map((choice) => (
           <AppButton
             key={choice.status}
-            variant={choice.variant}
+            size="sm"
+            variant={choice.status === "rejected" ? "neutral" : choice.status === primary ? "primary" : "secondary"}
+            className={choice.status === "rejected" ? "font-semibold" : undefined}
+            style={choice.status === "rejected" ? quietDangerStyle : undefined}
             isDisabled={!canManageWaitlist}
             aria-label={`${choice.label} ${name}`}
             onPress={() => askWaitlist(entry, choice.status)}
@@ -509,17 +563,21 @@ export default function AdminDashboardPage() {
             {choice.label}
           </AppButton>
         ))}
-      </div>
+      </>
     );
   }
 
   function renderAccount(account: AccountSummary) {
+    const name = account.name || "Unnamed account";
+    const profilePath = accountProfilePath(account);
     return (
       <PendingAccountCard
         key={`${account.account_type}-${account.account_id}`}
-        name={account.name || "Unnamed account"}
+        name={name}
         detail={`${accountTypeLabel(account.account_type)} · Account ${account.account_id}`}
         status={account.status}
+        profileHref={profilePath}
+        imageUrl={accountImage(account, data.businesses)}
         actions={accountActions(account)}
       />
     );
@@ -578,7 +636,7 @@ export default function AdminDashboardPage() {
     : pending?.status === "rejected";
   const dialogTitle = pending?.kind === "account"
     ? pending.status === "suspended" ? "Suspend account" : "Approve account"
-    : "Update founding member";
+    : "Update waitlist application";
   const dialogDescription = pending?.kind === "account"
     ? `${pending.status === "suspended" ? "Suspend" : "Approve"} ${pending.account.name || "this account"}? Their status will become ${pending.status}.`
     : pending
@@ -606,14 +664,14 @@ export default function AdminDashboardPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f8f8f0] text-[var(--cg-text)]">
+    <div className="flex min-h-dvh flex-col bg-[var(--cg-background)] text-[var(--cg-text)]">
       <SiteHeader />
 
-      <div className="mx-auto w-full max-w-6xl px-4 py-6 md:px-8 md:py-8">
+      <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-8 md:py-8">
         <div role="main" className="min-w-0 space-y-5" aria-busy={showData && sectionBusy}>
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)]">
+              <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">
                 {section === "unknown" ? "Admin" : titles[section]}
               </h1>
               <p className="mt-1 text-sm text-[var(--cg-muted)]">
@@ -622,10 +680,21 @@ export default function AdminDashboardPage() {
             </div>
             <AppButton
               variant="secondary"
-              onPress={data.reload}
-              isDisabled={!showData || preview != null || data.refreshing || allLoading}
+              onPress={() => {
+                if (section === "messages") {
+                  setMessagesReload((value) => value + 1);
+                  return;
+                }
+                data.reload();
+              }}
+              isDisabled={
+                !showData
+                || preview != null
+                || (section === "messages" ? messagesLoading : data.refreshing || allLoading)
+              }
             >
-              {data.refreshing ? "Refreshing" : "Refresh"}
+              {section === "campaigns" && <RotateCw aria-hidden="true" className="size-4!" />}
+              {(section === "messages" ? messagesLoading : data.refreshing) ? "Refreshing" : "Refresh"}
             </AppButton>
           </div>
 
@@ -657,10 +726,12 @@ export default function AdminDashboardPage() {
                 <>
                   <AppNotice
                     tone="info"
-                    message={`This dashboard is for administrator accounts. You are signed in as a ${sessionRoleName(session.role)} account.`}
+                    message={session.needsOnboarding
+                      ? "This dashboard is for administrator accounts. Finish setting up your account first."
+                      : `This dashboard is for administrator accounts. You are signed in as a ${sessionRoleName(session.role)} account.`}
                   />
-                  <Link to={dashboardPath(session.role)} className={actionLink}>
-                    Go to your dashboard
+                  <Link to={session.needsOnboarding ? onboardingPath : dashboardPath(session.role)} className={actionLink}>
+                    {session.needsOnboarding ? "Finish setup" : "Go to your dashboard"}
                   </Link>
                 </>
               )}
@@ -686,104 +757,121 @@ export default function AdminDashboardPage() {
               <ResourceNotice message={data.accountRefreshError} />
               <ResourceNotice message={data.waitlistRefreshError} />
               <ResourceNotice message={data.campaignRefreshError} />
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                {data.accounts.status === "loading" ? (
-                  <>
-                    <LoadingSkeleton />
-                    <LoadingSkeleton />
-                    <LoadingSkeleton />
-                  </>
-                ) : (
-                  <>
-                    <AdminStatCard
-                      label="Pending approvals"
-                      value={data.accounts.status === "ready" ? data.accounts.data.pending.length : "-"}
-                      detail={data.accounts.status === "ready" ? "Status pending" : "Not available"}
-                      icon={<ClipboardCheck size={18} aria-hidden="true" />}
-                    />
-                    <AdminStatCard
-                      label="Approved accounts"
-                      value={data.accounts.status === "ready" ? data.accounts.data.approved.length : "-"}
-                      detail={data.accounts.status === "ready" ? "Status approved" : "Not available"}
-                      icon={<BadgeCheck size={18} aria-hidden="true" />}
-                    />
-                    <AdminStatCard
-                      label="Suspended accounts"
-                      value={data.accounts.status === "ready" ? data.accounts.data.suspended.length : "-"}
-                      detail={data.accounts.status === "ready" ? "Status suspended" : "Not available"}
-                      icon={<Ban size={18} aria-hidden="true" />}
-                    />
-                  </>
-                )}
-                {data.waitlist.status === "loading" ? (
-                  <>
-                    <LoadingSkeleton />
-                    <LoadingSkeleton />
-                    <LoadingSkeleton />
-                    <LoadingSkeleton />
-                    <LoadingSkeleton />
-                  </>
-                ) : (
-                  <>
-                    <AdminStatCard
-                      label="Founding members"
-                      value={data.waitlist.status === "ready" ? data.waitlist.data.length : "-"}
-                      detail={data.waitlist.status === "ready" ? "Waitlist" : "Not available"}
-                      icon={<Sparkles size={18} aria-hidden="true" />}
-                    />
-                    <AdminStatCard
-                      label="Waiting"
-                      value={waitlistCount("waiting")}
-                      detail={data.waitlist.status === "ready" ? "Founding members" : "Not available"}
-                      icon={<Clock size={18} aria-hidden="true" />}
-                    />
-                    <AdminStatCard
-                      label="Invited"
-                      value={waitlistCount("invited")}
-                      detail={data.waitlist.status === "ready" ? "Founding members" : "Not available"}
-                      icon={<Mail size={18} aria-hidden="true" />}
-                    />
-                    <AdminStatCard
-                      label="Active"
-                      value={waitlistCount("active")}
-                      detail={data.waitlist.status === "ready" ? "Founding members" : "Not available"}
-                      icon={<BadgeCheck size={18} aria-hidden="true" />}
-                    />
-                    <AdminStatCard
-                      label="Rejected"
-                      value={waitlistCount("rejected")}
-                      detail={data.waitlist.status === "ready" ? "Founding members" : "Not available"}
-                      icon={<Ban size={18} aria-hidden="true" />}
-                    />
-                  </>
-                )}
-                {data.campaigns.status === "loading" ? (
-                  <>
-                    <LoadingSkeleton />
-                    <LoadingSkeleton />
-                  </>
-                ) : (
-                  <>
-                    <AdminStatCard
-                      label="Open campaigns"
-                      value={data.campaigns.status === "ready" ? data.campaigns.data.filter((campaign) => campaign.status === "open").length : "-"}
-                      detail={data.campaigns.status === "ready" ? "Status open" : "Not available"}
-                      icon={<Megaphone size={18} aria-hidden="true" />}
-                    />
-                    <AdminStatCard
-                      label="All campaigns"
-                      value={data.campaigns.status === "ready" ? data.campaigns.data.length : "-"}
-                      detail={data.campaigns.status === "ready" ? "Administrator list" : "Not available"}
-                      icon={<LayoutDashboard size={18} aria-hidden="true" />}
-                    />
-                  </>
-                )}
+              <div className="grid items-start gap-4 lg:grid-cols-2">
+                <AdminStatGroup title="Accounts" busy={data.accounts.status === "loading"}>
+                  {data.accounts.status === "loading" ? (
+                    <LoadingSkeleton lines={2} />
+                  ) : (
+                    <>
+                      <AdminStatCard
+                        compact
+                        attention="pending"
+                        href="/dashboard/admin/approvals"
+                        label="Pending approvals"
+                        value={shownCount(data.accounts.status, data.accounts.data.pending.length)}
+                        detail={shownDetail(data.accounts.status, "Status pending")}
+                        icon={<ClipboardCheck size={16} aria-hidden="true" />}
+                      />
+                      <AdminStatCard
+                        compact
+                        label="Approved accounts"
+                        value={shownCount(data.accounts.status, data.accounts.data.approved.length)}
+                        detail={shownDetail(data.accounts.status, "Status approved")}
+                        icon={<BadgeCheck size={16} aria-hidden="true" />}
+                      />
+                      <AdminStatCard
+                        compact
+                        attention="suspended"
+                        href="/dashboard/admin/accounts"
+                        label="Suspended accounts"
+                        value={shownCount(data.accounts.status, data.accounts.data.suspended.length)}
+                        detail={shownDetail(data.accounts.status, "Status suspended")}
+                        icon={<Ban size={16} aria-hidden="true" />}
+                      />
+                    </>
+                  )}
+                </AdminStatGroup>
+                <AdminStatGroup title="Campaigns" busy={data.campaigns.status === "loading"}>
+                  {data.campaigns.status === "loading" ? (
+                    <LoadingSkeleton lines={2} />
+                  ) : (
+                    <>
+                      <AdminStatCard
+                        compact
+                        label="Open campaigns"
+                        value={shownCount(data.campaigns.status, data.campaigns.data.filter((campaign) => campaign.status === "open").length)}
+                        detail={shownDetail(data.campaigns.status, "Status open")}
+                        icon={<Megaphone size={16} aria-hidden="true" />}
+                      />
+                      <AdminStatCard
+                        compact
+                        label="All campaigns"
+                        value={shownCount(data.campaigns.status, data.campaigns.data.length)}
+                        detail={shownDetail(data.campaigns.status, "Administrator list")}
+                        icon={<LayoutDashboard size={16} aria-hidden="true" />}
+                      />
+                    </>
+                  )}
+                </AdminStatGroup>
+                <div className="lg:col-span-2">
+                  <AdminStatGroup
+                    title="Waitlist"
+                    busy={data.waitlist.status === "loading"}
+                    columns="grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
+                  >
+                    {data.waitlist.status === "loading" ? (
+                      <div className="col-span-full">
+                        <LoadingSkeleton lines={2} />
+                      </div>
+                    ) : (
+                      <>
+                        <AdminStatCard
+                          compact
+                          label="Waitlist"
+                          value={shownCount(data.waitlist.status, data.waitlist.data.length)}
+                          detail={shownDetail(data.waitlist.status, "All applications")}
+                          icon={<Sparkles size={16} aria-hidden="true" />}
+                        />
+                        <AdminStatCard
+                          compact
+                          attention="waiting"
+                          href="/dashboard/admin/founding-members"
+                          label="Waiting"
+                          value={waitlistCount("waiting")}
+                          detail={shownDetail(data.waitlist.status, "Waitlist")}
+                          icon={<Clock size={16} aria-hidden="true" />}
+                        />
+                        <AdminStatCard
+                          compact
+                          label="Invited"
+                          value={waitlistCount("invited")}
+                          detail={shownDetail(data.waitlist.status, "Waitlist")}
+                          icon={<Mail size={16} aria-hidden="true" />}
+                        />
+                        <AdminStatCard
+                          compact
+                          label="Active"
+                          value={waitlistCount("active")}
+                          detail={shownDetail(data.waitlist.status, "Waitlist")}
+                          icon={<BadgeCheck size={16} aria-hidden="true" />}
+                        />
+                        <AdminStatCard
+                          compact
+                          label="Rejected"
+                          value={waitlistCount("rejected")}
+                          detail={shownDetail(data.waitlist.status, "Waitlist")}
+                          icon={<Ban size={16} aria-hidden="true" />}
+                        />
+                      </>
+                    )}
+                  </AdminStatGroup>
+                </div>
               </div>
-              <div className="grid gap-4 lg:grid-cols-2">
+              <div className="grid items-start gap-4 lg:grid-cols-2">
                 {data.accounts.status === "ready" && (
-                  <section className="space-y-3">
+                  <section className="min-w-0 space-y-2">
                     <div className="flex items-center justify-between gap-3">
-                      <h2 className="text-lg font-semibold">Pending approvals</h2>
+                      <h2 className="text-base font-semibold text-[var(--cg-primary-dark)]">Pending approvals</h2>
                       <Link className={textLink} to="/dashboard/admin/approvals">View approvals</Link>
                     </div>
                     {data.accounts.data.pending.length === 0 ? (
@@ -797,14 +885,14 @@ export default function AdminDashboardPage() {
                   </section>
                 )}
                 {data.waitlist.status === "ready" && (
-                  <section className="space-y-3">
+                  <section className="min-w-0 space-y-2">
                     <div className="flex items-center justify-between gap-3">
-                      <h2 className="text-lg font-semibold">Founding members</h2>
+                      <h2 className="text-base font-semibold text-[var(--cg-primary-dark)]">Waitlist</h2>
                       <Link className={textLink} to="/dashboard/admin/founding-members">View waitlist</Link>
                     </div>
                     {data.waitlist.data.length === 0 ? (
                       <AdminEmptyState
-                        title="No founding members"
+                        title="No waitlist applications"
                         description="The waitlist is empty."
                       />
                     ) : (
@@ -819,7 +907,7 @@ export default function AdminDashboardPage() {
           {showData && section === "approvals" && (
             <>
               {data.accounts.status === "ready" && (
-                <div className="grid gap-3 md:grid-cols-2">
+                <div className={filterGrid}>
                   <AppSelect
                     label="Account type"
                     value={accountType}
@@ -843,7 +931,7 @@ export default function AdminDashboardPage() {
                 emptyDescription={approvalEmpty.description}
                 onRetry={data.reload}
               >
-                <div className="grid gap-3">
+                <div className="grid gap-2">
                   {pendingAccounts.map(renderAccount)}
                 </div>
               </ResourceBody>
@@ -853,7 +941,7 @@ export default function AdminDashboardPage() {
           {showData && section === "founding-members" && (
             <>
               {data.waitlist.status === "ready" && (
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                <div className={`${filterGrid} xl:grid-cols-5`}>
                   <AppSelect
                     label="Role"
                     value={waitlistRole}
@@ -879,7 +967,7 @@ export default function AdminDashboardPage() {
                       { value: "rejected", label: "Rejected" },
                     ]}
                   />
-                  <AppSelect
+                  <AppCountySelect
                     label="County"
                     value={waitlistCounty}
                     onChange={setWaitlistCounty}
@@ -899,13 +987,13 @@ export default function AdminDashboardPage() {
                       { value: "county_id", label: "County" },
                     ]}
                   />
+                  <div className="md:col-span-2 xl:col-span-1">
+                    <AppSearch label="Search waitlist" value={query} onChange={setQuery} placeholder="Search name or email" />
+                  </div>
                 </div>
               )}
-              {data.waitlist.status === "ready" && (
-                <AppSearch label="Search founding members" value={query} onChange={setQuery} placeholder="Search name or email" />
-              )}
               <ResourceNotice message={data.waitlistRefreshError} />
-              {waitlistSource.status === "ready" && searchStatus(query, visibleMembers.length, "founding member", "founding members")}
+              {waitlistSource.status === "ready" && searchStatus(query, visibleMembers.length, "waitlist application", "waitlist applications")}
               <ResourceBody
                 status={waitlistSource.status}
                 message={waitlistSource.message}
@@ -914,7 +1002,7 @@ export default function AdminDashboardPage() {
                 emptyDescription={memberEmpty.description}
                 onRetry={data.reload}
               >
-                <div className="grid gap-3">{visibleMembers.map(renderMember)}</div>
+                <div className="grid gap-2">{visibleMembers.map(renderMember)}</div>
               </ResourceBody>
             </>
           )}
@@ -925,7 +1013,7 @@ export default function AdminDashboardPage() {
                 Campaign status cannot be changed from this list.
               </p>
               {data.campaigns.status === "ready" && (
-                <div className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-4">
+                <div className={`${filterGrid} xl:grid-cols-4`}>
                   <AppSelect
                     label="Status"
                     value={campaignStatus}
@@ -939,14 +1027,14 @@ export default function AdminDashboardPage() {
                       { value: "closed", label: "Closed" },
                     ]}
                   />
-                  <AppSelect
+                  <AppCountySelect
                     label="County"
                     value={campaignCounty}
                     onChange={setCampaignCounty}
                     options={countyOptions}
                   />
-                  <DateField label="Starts after" value={startsAfter} onChange={setStartsAfter} />
-                  <DateField label="Ends before" value={endsBefore} onChange={setEndsBefore} />
+                  <AppDateField label="Starts after" value={startsAfter} onChange={setStartsAfter} />
+                  <AppDateField label="Ends before" value={endsBefore} onChange={setEndsBefore} />
                 </div>
               )}
               {data.campaigns.status === "ready" && (
@@ -964,44 +1052,50 @@ export default function AdminDashboardPage() {
               >
                 <>
                   <div className="hidden overflow-x-auto rounded-2xl border border-[var(--cg-border)] bg-white xl:block">
-                    <table className="w-full min-w-[720px] text-left text-sm">
+                    <table className="w-full min-w-[960px] text-left text-sm">
                       <caption className="sr-only">Administrator campaigns</caption>
                       <thead className="border-b border-[var(--cg-border)] text-[var(--cg-muted)]">
                         <tr>
-                          <th className="px-4 py-3 font-medium" scope="col">Campaign</th>
-                          <th className="px-4 py-3 font-medium" scope="col">Status</th>
-                          <th className="px-4 py-3 font-medium" scope="col">Business</th>
-                          <th className="px-4 py-3 font-medium" scope="col">Offer</th>
-                          <th className="px-4 py-3 font-medium" scope="col">Dates</th>
-                          <th className="px-4 py-3 font-medium" scope="col">Counties</th>
+                          <th className="min-w-56 px-3 py-2 font-medium" scope="col">Campaign</th>
+                          <th className="w-px whitespace-nowrap px-3 py-2 font-medium" scope="col">Status</th>
+                          <th className="w-px whitespace-nowrap px-3 py-2 font-medium" scope="col">Business</th>
+                          <th className="w-px whitespace-nowrap px-3 py-2 font-medium" scope="col">Offer</th>
+                          <th className="w-px whitespace-nowrap px-3 py-2 font-medium" scope="col">Dates</th>
+                          <th className="min-w-52 px-3 py-2 font-medium" scope="col">Counties</th>
                         </tr>
                       </thead>
                       <tbody>
                         {visibleCampaigns.map((campaign) => {
                           const requirements = deliverableSummary(campaign.deliverable_requirements);
                           return (
-                            <tr key={campaign.campaign_id} className="border-b border-[var(--cg-border)] last:border-b-0">
-                              <th className="px-4 py-3 font-semibold" scope="row">
+                            <tr key={campaign.campaign_id} className="border-b border-[var(--cg-border)] align-top last:border-b-0">
+                              <th className="px-3 py-2.5 font-semibold" scope="row">
                                 {campaign.name}
                                 {campaign.description && (
                                   <div className="mt-1 font-normal text-[var(--cg-muted)]">{campaign.description}</div>
                                 )}
                                 {requirements && (
-                                  <div className="mt-1 font-normal text-[var(--cg-muted)]">{requirements}</div>
+                                  <div className="mt-1 font-normal text-[var(--cg-muted)]">
+                                    {metaLine(ClipboardList, requirements)}
+                                  </div>
                                 )}
                               </th>
-                              <td className="px-4 py-3"><AdminStatusBadge status={campaign.status} /></td>
-                              <td className="px-4 py-3">{businessName(campaign.business_id, data.businesses)}</td>
-                              <td className="px-4 py-3">{offerLabel(campaign.offer_type)}</td>
-                              <td className="px-4 py-3">{formatDateRange(campaign.starts_on, campaign.ends_on)}</td>
-                              <td className="px-4 py-3">{countyList(campaign.county_ids, data.counties)}</td>
+                              <td className="whitespace-nowrap px-3 py-2.5"><AdminStatusBadge status={campaign.status} /></td>
+                              <td className="whitespace-nowrap px-3 py-2.5">
+                                {metaLine(Store, businessName(campaign.business_id, data.businesses), true)}
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-2.5">{offerBadge(campaign.offer_type)}</td>
+                              <td className="whitespace-nowrap px-3 py-2.5">
+                                {metaLine(Calendar, formatDateRange(campaign.starts_on, campaign.ends_on), true)}
+                              </td>
+                              <td className="min-w-52 px-3 py-2.5">{metaLine(MapPin, countyList(campaign.county_ids, data.counties))}</td>
                             </tr>
                           );
                         })}
                       </tbody>
                     </table>
                   </div>
-                  <div className="grid gap-3 xl:hidden">
+                  <div className="grid gap-2 xl:hidden">
                     {visibleCampaigns.map((campaign) => (
                       <AdminCampaignRow
                         key={campaign.campaign_id}
@@ -1020,7 +1114,7 @@ export default function AdminDashboardPage() {
           {showData && section === "accounts" && (
             <>
               {data.accounts.status === "ready" && (
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                <div className={`${filterGrid} xl:grid-cols-3`}>
                   <AppSelect
                     label="Status"
                     value={accountFilter}
@@ -1057,19 +1151,32 @@ export default function AdminDashboardPage() {
                 emptyDescription={accountEmpty.description}
                 onRetry={data.reload}
               >
-                <div className="grid gap-3">{visibleAccounts.map(renderAccount)}</div>
+                <div className="grid gap-2">{visibleAccounts.map(renderAccount)}</div>
               </ResourceBody>
             </>
+          )}
+
+          {showData && section === "messages" && preview && (
+            <AppNotice tone="info" message="Contact messages are not part of this preview." />
+          )}
+          {showData && section === "messages" && adminSession && !preview && (
+            <AdminMessages
+              token={adminSession.accessToken}
+              reloadToken={messagesReload}
+              onLoadingChange={setMessagesLoading}
+            />
           )}
 
           {showData && section === "unknown" && (
             <AdminEmptyState
               title="This admin page is not available"
-              description="Choose Overview, Approvals, Accounts, Founding Members, or Campaigns."
+              description="Choose Overview, Approvals, Accounts, Waitlist, Campaigns, or Messages."
             />
           )}
         </div>
       </div>
+
+      <SiteFooter />
 
       {pending && (
         <ConfirmDialog

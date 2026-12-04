@@ -50,6 +50,14 @@ function isUnauthorized(error: unknown) {
   return error instanceof AdminApiError && error.status === 401;
 }
 
+function listAccountsByStatus(token: string, signal: AbortSignal) {
+  return Promise.all([
+    listAccounts(token, "pending", signal),
+    listAccounts(token, "approved", signal),
+    listAccounts(token, "suspended", signal),
+  ]);
+}
+
 export function useAdminData(input: {
   token: string | null;
   enabled: boolean;
@@ -83,9 +91,12 @@ export function useAdminData(input: {
   const waitlistReady = useRef(false);
   const campaignsReady = useRef(false);
   const runId = useRef(0);
+  const backgroundTask = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const run = ++runId.current;
+    backgroundTask.current?.abort();
+    backgroundTask.current = null;
     if (input.preview) return;
     if (!input.enabled || !input.token) {
       accountsReady.current = false;
@@ -138,11 +149,7 @@ export function useAdminData(input: {
 
     if (!accountsReady.current) setAccounts(loadingAccounts);
     setAccountRefreshError("");
-    Promise.all([
-      listAccounts(token, "pending", signal),
-      listAccounts(token, "approved", signal),
-      listAccounts(token, "suspended", signal),
-    ])
+    listAccountsByStatus(token, signal)
       .then(([pending, approved, suspended]) => {
         if (ignore || signal.aborted || expired) return;
         accountsReady.current = true;
@@ -249,6 +256,31 @@ export function useAdminData(input: {
     return () => controller.abort();
   }, [input.enabled, input.preview, input.token, input.campaignActive, input.campaignQuery, retry]);
 
+  async function refreshAccounts(signal: AbortSignal) {
+    const token = input.token;
+    if (!token || !accountsReady.current) return;
+    const seen = runId.current;
+    backgroundTask.current?.abort();
+    const controller = new AbortController();
+    backgroundTask.current = controller;
+    const linked = AbortSignal.any([signal, controller.signal]);
+    try {
+      const [pendingAccounts, approvedAccounts, suspendedAccounts] = await listAccountsByStatus(token, linked);
+      if (linked.aborted || seen !== runId.current) return;
+      setAccounts({
+        status: "ready",
+        message: "",
+        data: { pending: pendingAccounts, approved: approvedAccounts, suspended: suspendedAccounts },
+      });
+      setAccountRefreshError("");
+    } catch (error) {
+      if (linked.aborted || isAbort(error) || seen !== runId.current) return;
+      if (isUnauthorized(error)) expireSession();
+    } finally {
+      if (backgroundTask.current === controller) backgroundTask.current = null;
+    }
+  }
+
   const readyAccounts: Resource<AccountsByStatus> = {
     status: "ready",
     message: "",
@@ -259,6 +291,7 @@ export function useAdminData(input: {
   if (input.preview === "loading") {
     return {
       reload: () => setRetry((value) => value + 1),
+      refreshAccounts,
       refreshing: false,
       accountRefreshError: "",
       waitlistRefreshError: "",
@@ -276,6 +309,7 @@ export function useAdminData(input: {
   if (input.preview === "empty") {
     return {
       reload: () => setRetry((value) => value + 1),
+      refreshAccounts,
       refreshing: false,
       accountRefreshError: "",
       waitlistRefreshError: "",
@@ -292,6 +326,7 @@ export function useAdminData(input: {
 
   return {
     reload: () => setRetry((value) => value + 1),
+    refreshAccounts,
     refreshing,
     accountRefreshError,
     waitlistRefreshError,
