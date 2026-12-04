@@ -400,9 +400,12 @@ export default function BusinessDashboard() {
               </Link>
             </div>
             {campaignLoad.status === "loading" && (
-              <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading campaigns">
-                <LoadingSkeleton lines={3} />
-                <div className="hidden md:block"><LoadingSkeleton lines={3} /></div>
+              <div aria-busy="true">
+                <p className="text-sm text-[var(--cg-muted)]" role="status">Loading campaigns</p>
+                <div className="mt-3 grid gap-4 md:grid-cols-2">
+                  <LoadingSkeleton variant="card" decorative />
+                  <div className="hidden md:block"><LoadingSkeleton variant="card" decorative /></div>
+                </div>
               </div>
             )}
             {campaignLoad.status === "error" && (

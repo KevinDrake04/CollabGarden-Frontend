@@ -70,14 +70,42 @@ export function AppNotice({
   );
 }
 
-export function LoadingSkeleton({ lines = 3 }: { lines?: number }) {
+export function LoadingSkeleton({
+  lines = 3,
+  variant = "lines",
+  decorative = false,
+}: {
+  lines?: number;
+  variant?: "lines" | "card";
+  decorative?: boolean;
+}) {
   const count = Math.max(1, lines);
+  const hidden = decorative ? { "aria-hidden": true as const } : {
+    "aria-label": "Loading content",
+    "aria-busy": true as const,
+  };
+
+  if (variant === "card") {
+    return (
+      <Card className={`${cardClass} cg-loading-card flex flex-col gap-3`} {...hidden}>
+        <div className="flex items-center gap-3">
+          <Skeleton className="size-10 shrink-0 rounded-full" />
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <Skeleton className="h-4 w-3/5 rounded-md" />
+            <Skeleton className="h-3 w-2/5 rounded-md" />
+          </div>
+        </div>
+        <Skeleton className="h-3 w-full rounded-md" />
+        {count > 1 && <Skeleton className="h-3 w-4/5 rounded-md" />}
+        <Skeleton className="h-10 w-32 rounded-xl" />
+      </Card>
+    );
+  }
 
   return (
     <Card
-      className={`${cardClass} flex flex-col gap-3`}
-      aria-label="Loading content"
-      aria-busy="true"
+      className={`${cardClass} cg-loading-card flex flex-col gap-3`}
+      {...hidden}
     >
       {Array.from({ length: count }, (_, index) => (
         <Skeleton

@@ -145,25 +145,39 @@ function creatorLabel(deliverable: DeliverableSummary) {
   return `Creator #${deliverable.creatorId}`;
 }
 
-function AttachmentLine({ attachment }: { attachment: DeliverableAttachment }) {
+function attachmentLinkText(index: number, total: number) {
+  return total > 1 ? `Open attachment ${index + 1}` : "Open attachment";
+}
+
+function AttachmentLine({
+  attachment,
+  index,
+  total,
+}: {
+  attachment: DeliverableAttachment;
+  index: number;
+  total: number;
+}) {
   const [failed, setFailed] = useState(false);
   const href = safeHref(attachment.url);
-  const label = attachment.type === "image" ? "Image" : "Link";
+  const typeLabel = attachment.type === "image" ? "Image" : "Link";
+  const linkText = attachmentLinkText(index, total);
 
   return (
-    <li className="flex flex-col gap-2">
+    <li className="flex flex-col gap-1">
+      <p className="text-sm leading-5 text-[#4f625a]">{typeLabel}</p>
       {href ? (
         <a
           href={href}
           target="_blank"
           rel="noreferrer"
-          className="break-all text-sm font-medium leading-6 text-[var(--cg-primary-dark)]"
+          className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-[var(--cg-primary-dark)]"
         >
-          {label}: {attachment.url}
+          {linkText}
         </a>
       ) : (
-        <span className="break-all text-sm leading-6 text-[var(--cg-text)]">
-          {label}: {attachment.url}
+        <span className="inline-flex min-h-11 items-center text-sm leading-6 text-[var(--cg-text)]">
+          {linkText} is unavailable
         </span>
       )}
       {attachment.type === "image" && href && !failed && (
@@ -233,6 +247,8 @@ export function DeliverableCard({
               <AttachmentLine
                 key={attachment.id ?? `${index}-${attachment.url}`}
                 attachment={attachment}
+                index={index}
+                total={deliverable.attachments.length}
               />
             ))}
           </ul>

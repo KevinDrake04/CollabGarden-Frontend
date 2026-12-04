@@ -194,9 +194,12 @@ export default function CreatorDashboard() {
               </Link>
             </div>
             {opportunities.status === "loading" && (
-              <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading open campaigns">
-                <LoadingSkeleton lines={3} />
-                <div className="hidden md:block"><LoadingSkeleton lines={3} /></div>
+              <div aria-busy="true">
+                <p className="text-sm text-[var(--cg-muted)]" role="status">Loading open campaigns</p>
+                <div className="mt-3 grid gap-4 md:grid-cols-2">
+                  <LoadingSkeleton variant="card" decorative />
+                  <div className="hidden md:block"><LoadingSkeleton variant="card" decorative /></div>
+                </div>
               </div>
             )}
             {opportunities.status === "error" && (

@@ -10,7 +10,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { AppAvatar } from "../../components";
+import { AppAvatar, LoadingSkeleton } from "../../components";
 import { NJCountyMap } from "../../components/maps/NJCountyMap";
 import { countyDiscoverPath } from "../../components/maps/countyPaths";
 import {
@@ -295,13 +295,13 @@ export default function LandingPage() {
                 Find people in your county
               </h2>
               <p className="mt-3 text-sm leading-6 text-[var(--cg-muted)] md:text-base">
-                Choose a county on the map to open the directory there. Every New Jersey county is included.
+                Tap a county on the map, or select one from the Counties menu. Every New Jersey county is included.
               </p>
               <div className="mt-5">
                 <ActionLink to="/discover">Explore all counties</ActionLink>
               </div>
             </div>
-            <div className="mx-auto w-[220px] shrink-0 sm:w-[250px] md:mx-0">
+            <div className="mx-auto w-full max-w-xs shrink-0 sm:w-[250px] sm:max-w-none md:mx-0">
               <NJCountyMap
                 selected={[]}
                 onSelect={(name) => navigate(countyDiscoverPath(name), { state: { focusDirectoryHeading: true } })}
@@ -355,10 +355,13 @@ export default function LandingPage() {
           </div>
         )}
         {status === "loading" ? (
-          <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Loading creators">
-            {Array.from({ length: 4 }, (_, index) => (
-              <div key={index} className="h-64 animate-pulse rounded-2xl border border-[var(--cg-border)] bg-white" />
-            ))}
+          <div className="mt-6">
+            <p className="text-sm text-[var(--cg-muted)]" role="status">Loading creators</p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {Array.from({ length: 4 }, (_, index) => (
+                <LoadingSkeleton key={index} variant="card" decorative />
+              ))}
+            </div>
           </div>
         ) : status === "error" ? (
           <p className="mt-6 text-sm text-[var(--cg-muted)]">

@@ -37,11 +37,13 @@ export function CategoryTabs<Id extends string>({
             const needsAttention = category.attention === true && category.count > 0;
             return (
               <Tabs.Tab id={category.id} key={category.id} className="w-auto">
-                {category.label}{" "}
-                <span className={needsAttention
-                  ? "font-semibold text-[var(--cg-warning-fg)] tabular-nums"
-                  : "tabular-nums"}>
-                  ({category.count})
+                <span className="cg-tab-label">
+                  {category.label}
+                  <span className={needsAttention
+                    ? "cg-tab-count font-semibold text-[var(--cg-warning-fg)]"
+                    : "cg-tab-count"}>
+                    ({category.count})
+                  </span>
                 </span>
                 {needsAttention && <span className="sr-only"> needs attention</span>}
                 <Tabs.Indicator />

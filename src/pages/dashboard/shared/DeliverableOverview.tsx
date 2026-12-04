@@ -77,10 +77,13 @@ export function DeliverableOverview({
       </div>
 
       {status === "loading" && (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3" aria-busy="true" aria-label="Loading deliverables">
-          <LoadingSkeleton lines={3} />
-          <LoadingSkeleton lines={3} />
-          <div className="hidden lg:block"><LoadingSkeleton lines={3} /></div>
+        <div aria-busy="true">
+          <p className="text-sm text-[var(--cg-muted)]" role="status">Loading deliverables</p>
+          <div className="mt-3 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <LoadingSkeleton variant="card" decorative />
+            <LoadingSkeleton variant="card" decorative />
+            <div className="hidden lg:block"><LoadingSkeleton variant="card" decorative /></div>
+          </div>
         </div>
       )}
 
