@@ -23,7 +23,6 @@ import {
 import {
   expireSession, isCurrentSession, readVerifiedAccount, sameSessionIdentity, useVerifiedAccount, watchSession, type Session,
 } from "../auth/session";
-import { CategoryTabs } from "../dashboard/shared/CategoryTabs";
 import { textLinkClass } from "../dashboard/shared/workspaceSession";
 import { useVisibleRefresh } from "../../utils/useVisibleRefresh";
 import { ApplicationStatusChip } from "./ApplicationStatus";
@@ -356,7 +355,7 @@ export function CreatorApplicationAction({
   );
 }
 
-const applicationTabs = [
+export const applicationTabs = [
   { id: "pending", label: "Pending", empty: "No pending applications.", attention: true },
   { id: "accepted", label: "Accepted", empty: "No accepted applications.", attention: false },
   { id: "rejected", label: "Rejected", empty: "No rejected applications.", attention: false },
@@ -404,32 +403,6 @@ function ApplicationCards({ items, dense = false }: { items: CampaignApplication
   );
 }
 
-function ApplicationStatusTabs({ items }: { items: CampaignApplication[] }) {
-  const [selected, setSelected] = useState<ApplicationStatus>("pending");
-  const current = applicationTabs.find((tab) => tab.id === selected) ?? applicationTabs[0];
-  const shown = items.filter((item) => item.status === current.id);
-
-  return (
-    <CategoryTabs
-      label="Application status"
-      categories={applicationTabs.map((tab) => ({
-        id: tab.id,
-        label: tab.label,
-        count: items.filter((item) => item.status === tab.id).length,
-        attention: tab.attention,
-      }))}
-      selected={selected}
-      onSelect={setSelected}
-    >
-      {shown.length === 0 ? (
-        <p className="text-sm text-[var(--cg-muted)]">{current.empty}</p>
-      ) : (
-        <ApplicationCards items={shown} />
-      )}
-    </CategoryTabs>
-  );
-}
-
 export function CreatorApplicationHistory({ items, focus, limit, moreHref }: {
   items: CampaignApplication[];
   focus?: readonly ApplicationStatus[];
@@ -458,5 +431,5 @@ export function CreatorApplicationHistory({ items, focus, limit, moreHref }: {
     );
   }
 
-  return <ApplicationStatusTabs items={items} />;
+  return <ApplicationCards items={items} />;
 }

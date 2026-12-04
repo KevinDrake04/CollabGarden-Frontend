@@ -605,7 +605,6 @@ function StatusGroups({
               return (
                 <DeliverableCard
                   key={deliverable.deliverable_id}
-                  emphasis={deliverable.status === "revision_requested" ? "warning" : undefined}
                   deliverable={toDeliverableSummary(
                     deliverable,
                     campaignName,

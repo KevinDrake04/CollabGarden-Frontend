@@ -133,13 +133,8 @@ export function DeliverableOverview({
                     {rows.map((deliverable) => (
                       <li
                         key={deliverable.deliverable_id}
-                        className={`flex items-start gap-3 rounded-lg px-2 py-2 ${
-                          deliverable.status === "revision_requested"
-                            ? "bg-[var(--cg-warning-bg)]"
-                            : deliverable.status === "submitted"
-                              ? "bg-[var(--cg-background)]"
-                              : ""
-                        }`}
+                        data-status={deliverable.status}
+                        className="cg-deliverable-surface flex items-start gap-3 rounded-lg px-2 py-2"
                       >
                         <span className="min-w-0 flex-1 wrap-anywhere text-sm text-[var(--cg-text)]">
                           {deliverable.title}

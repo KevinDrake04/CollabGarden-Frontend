@@ -1,23 +1,61 @@
+import { useState } from "react";
+import type { ApplicationStatus, Campaign, CampaignApplication } from "../../../api/campaigns";
 import { AppButton, AppNotice, DashboardEmptyState, LoadingSkeleton } from "../../../components";
 import {
+  applicationTabs,
   CreatorApplicationFeedback,
   CreatorApplicationHistory,
   useCreatorApplications,
 } from "../../campaigns/CreatorApplications";
 import { OpportunityList, useOpportunities } from "../../campaigns/OpportunityList";
+import { CategoryTabs } from "../shared/CategoryTabs";
 import {
   AccountCheck,
-  sectionTitleClass,
   titleClass,
   useWorkspaceSession,
   WorkspaceAccess,
 } from "../shared/workspaceSession";
+
+const categories = [
+  { id: "available", label: "Available", attention: false },
+  ...applicationTabs,
+] as const;
+
+type OpportunityCategory = (typeof categories)[number]["id"];
+
+function campaignsForStatus(campaigns: readonly Campaign[], items: readonly CampaignApplication[], status: ApplicationStatus) {
+  const ids = new Set(items.filter((item) => item.status === status).map((item) => item.campaign_id));
+  return campaigns.filter((campaign) => ids.has(campaign.campaign_id));
+}
+
+function historyForStatus(campaigns: readonly Campaign[], items: readonly CampaignApplication[], status: ApplicationStatus) {
+  const listed = new Set(campaigns.map((campaign) => campaign.campaign_id));
+  return items.filter((item) => item.status === status && !listed.has(item.campaign_id));
+}
 
 export default function CreatorOpportunitiesPage() {
   const { session, accountState, accountError, retry } = useWorkspaceSession();
   const ready = accountState === "ready" && session?.role === "creator";
   const applications = useCreatorApplications(ready ? session : null);
   const { load: opportunities, retry: retryOpportunities } = useOpportunities(ready);
+  const [category, setCategory] = useState<OpportunityCategory>("available");
+  const items = applications.load.status === "ready" ? applications.load.items : [];
+  const campaigns = opportunities.status === "ready" ? opportunities.campaigns : [];
+  const appliedIds = new Set(items.map((item) => item.campaign_id));
+  // Open campaigns from the existing list, excluding any the creator already applied to.
+  const available = campaigns.filter((campaign) => campaign.status === "open" && !appliedIds.has(campaign.campaign_id));
+  const showCategories = ready && applications.load.status === "ready" && opportunities.status !== "loading";
+  const statusTab = applicationTabs.find((tab) => tab.id === category);
+  const statusCampaigns = statusTab ? campaignsForStatus(campaigns, items, statusTab.id) : [];
+  const statusHistory = statusTab ? historyForStatus(campaigns, items, statusTab.id) : [];
+  const opportunityError = opportunities.status === "error" ? (
+    <div className="space-y-3">
+      <AppNotice tone="error" message={opportunities.message} />
+      <AppButton variant="secondary" onPress={retryOpportunities}>
+        Try again
+      </AppButton>
+    </div>
+  ) : null;
 
   if (!session || session.role !== "creator") {
     return (
@@ -42,15 +80,7 @@ export default function CreatorOpportunitiesPage() {
 
       <AccountCheck state={accountState} message={accountError} onRetry={retry} />
 
-      {ready && (
-        <section aria-label="My applications" className="flex flex-col gap-3">
-          <h2 className={sectionTitleClass}>My applications</h2>
-          <CreatorApplicationFeedback applications={applications} />
-          {applications.load.status === "ready" && (
-            <CreatorApplicationHistory items={applications.load.items} />
-          )}
-        </section>
-      )}
+      {ready && <CreatorApplicationFeedback applications={applications} />}
 
       {ready && opportunities.status === "loading" && (
         <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading open campaigns">
@@ -58,18 +88,12 @@ export default function CreatorOpportunitiesPage() {
           <LoadingSkeleton lines={3} />
         </div>
       )}
-      {ready && opportunities.status === "error" && (
-        <div className="space-y-3">
-          <AppNotice tone="error" message={opportunities.message} />
-          <AppButton variant="secondary" onPress={retryOpportunities}>
-            Try again
-          </AppButton>
-        </div>
-      )}
-      {ready && opportunities.status === "ready" && opportunities.campaigns.length === 0 && (
+      {ready && !showCategories && opportunityError}
+
+      {ready && applications.load.status === "error" && opportunities.status === "ready" && opportunities.campaigns.length === 0 && (
         <DashboardEmptyState title="No open campaigns" message="Check back for new collaborations from local businesses." />
       )}
-      {ready && opportunities.status === "ready" && opportunities.campaigns.length > 0 && (
+      {ready && applications.load.status === "error" && opportunities.status === "ready" && opportunities.campaigns.length > 0 && (
         <OpportunityList
           campaigns={opportunities.campaigns}
           businesses={opportunities.businesses}
@@ -77,6 +101,53 @@ export default function CreatorOpportunitiesPage() {
           session={session}
           applications={applications}
         />
+      )}
+
+      {showCategories && (
+        <CategoryTabs
+          label="Opportunities"
+          categories={categories.map((tab) => ({
+            id: tab.id,
+            label: tab.label,
+            count: tab.id === "available"
+              ? available.length
+              : items.filter((item) => item.status === tab.id).length,
+            attention: tab.attention,
+          }))}
+          selected={category}
+          onSelect={setCategory}
+        >
+          {category === "available" && (opportunityError ?? (
+            available.length === 0 ? (
+              <DashboardEmptyState title="No open campaigns" message="Check back for new collaborations from local businesses." />
+            ) : opportunities.status === "ready" && (
+              <OpportunityList
+                campaigns={available}
+                businesses={opportunities.businesses}
+                counties={opportunities.counties}
+                session={session}
+                applications={applications}
+              />
+            )
+          ))}
+          {statusTab && statusCampaigns.length === 0 && statusHistory.length === 0 && (
+            <p className="text-sm text-[var(--cg-muted)]">{statusTab.empty}</p>
+          )}
+          {(statusCampaigns.length > 0 || statusHistory.length > 0) && (
+            <div className="flex flex-col gap-3">
+              {statusCampaigns.length > 0 && opportunities.status === "ready" && (
+                <OpportunityList
+                  campaigns={statusCampaigns}
+                  businesses={opportunities.businesses}
+                  counties={opportunities.counties}
+                  session={session}
+                  applications={applications}
+                />
+              )}
+              {statusHistory.length > 0 && <CreatorApplicationHistory items={statusHistory} />}
+            </div>
+          )}
+        </CategoryTabs>
       )}
     </div>
   );

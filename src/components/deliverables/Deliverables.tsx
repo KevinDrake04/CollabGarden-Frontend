@@ -5,7 +5,7 @@ import { AppInput, AppSelect, AppTextarea, type SelectOption } from "../ui/Field
 import { AppNotice } from "../feedback/Feedback";
 import type { DeliverableWrite } from "../../api/collaborations";
 
-const cardClass = "rounded-2xl border border-[var(--cg-border)] bg-white p-4";
+const cardClass = "cg-deliverable-surface rounded-2xl p-4";
 
 export const deliverableStatuses = [
   "draft",
@@ -180,11 +180,9 @@ function AttachmentLine({ attachment }: { attachment: DeliverableAttachment }) {
 
 export function DeliverableCard({
   deliverable,
-  emphasis,
   children,
 }: {
   deliverable: DeliverableSummary;
-  emphasis?: "warning" | "accent";
   children?: ReactNode;
 }) {
   const creator = creatorLabel(deliverable);
@@ -204,13 +202,8 @@ export function DeliverableCard({
     <Card
       role="article"
       aria-label={title}
-      className={`${cardClass} flex h-full flex-col gap-3 ${
-        emphasis === "warning"
-          ? "border-l-4 border-l-[var(--cg-warning)]"
-          : emphasis === "accent"
-            ? "border-l-4 border-l-[var(--cg-primary)]"
-            : ""
-      }`}
+      data-status={deliverable.status}
+      className={`${cardClass} flex h-full flex-col gap-3`}
     >
       <div className="flex items-start gap-3">
         <h3 className="min-w-0 flex-1 text-lg leading-snug font-semibold wrap-anywhere text-[var(--cg-text)]">{title}</h3>
@@ -529,44 +522,46 @@ export function DeliverableReview({
   pending?: "approve" | "revision" | null;
 }) {
   const commentMissing = comment.trim().length === 0;
-  const locked = Boolean(blockedReason) || disabled || pending !== null;
+  const reviewable = deliverable.status === "submitted" && !blockedReason;
+  const locked = disabled || pending !== null;
 
   return (
-    <DeliverableCard
-      deliverable={deliverable}
-      emphasis={deliverable.status === "revision_requested" ? "warning" : deliverable.status === "submitted" ? "accent" : undefined}
-    >
+    <DeliverableCard deliverable={deliverable}>
       {children}
-      <div className="mt-auto flex flex-col gap-3 rounded-xl bg-[var(--cg-background)] p-3">
-        <AppTextarea
-          label="Revision feedback"
-          name={`revision-${deliverable.id}`}
-          value={comment}
-          onChange={onCommentChange}
-          placeholder="What should the creator change?"
-          rows={3}
-          disabled={locked}
-          helper="Required for a revision request. Approve can include this comment, and it can be left blank."
-        />
-        {blockedReason && <p className="text-sm leading-5 text-[#4f625a]">{blockedReason}</p>}
-        <div className="flex flex-wrap gap-3">
-          <AppButton
-            isDisabled={locked}
-            aria-label={`Approve ${deliverable.title}`}
-            onPress={onApprove}
-          >
-            {pending === "approve" ? "Approving..." : "Approve"}
-          </AppButton>
-          <AppButton
-            variant="secondary"
-            isDisabled={locked || commentMissing}
-            aria-label={`Request revision for ${deliverable.title}`}
-            onPress={onRequestRevision}
-          >
-            {pending === "revision" ? "Requesting revision..." : "Request revision"}
-          </AppButton>
+      {deliverable.status === "revision_requested" && (
+        <p className="text-sm leading-5 text-[var(--cg-text)]">Awaiting creator resubmission</p>
+      )}
+      {reviewable && (
+        <div className="mt-auto flex flex-col gap-3 rounded-xl border border-[var(--cg-border)] bg-white p-3">
+          <AppTextarea
+            label="Revision feedback"
+            name={`revision-${deliverable.id}`}
+            value={comment}
+            onChange={onCommentChange}
+            placeholder="What should the creator change?"
+            rows={3}
+            disabled={locked}
+            helper="Required for a revision request. Approve can include this comment, and it can be left blank."
+          />
+          <div className="flex flex-wrap gap-3">
+            <AppButton
+              isDisabled={locked}
+              aria-label={`Approve ${deliverable.title}`}
+              onPress={onApprove}
+            >
+              {pending === "approve" ? "Approving..." : "Approve"}
+            </AppButton>
+            <AppButton
+              variant="secondary"
+              isDisabled={locked || commentMissing}
+              aria-label={`Request revision for ${deliverable.title}`}
+              onPress={onRequestRevision}
+            >
+              {pending === "revision" ? "Requesting revision..." : "Request revision"}
+            </AppButton>
+          </div>
         </div>
-      </div>
+      )}
     </DeliverableCard>
   );
 }

@@ -320,3 +320,30 @@
 .cg-campaign-accordion .accordion__indicator {
   margin-top: 0.2rem;
 }
+
+/* Status frame for deliverable cards and grouped rows. Pills stay separate. */
+.cg-deliverable-surface[data-status] {
+  border: 1px solid var(--cg-border);
+  background-color: #fff;
+}
+
+.cg-deliverable-surface[data-status="submitted"] {
+  border-color: #d5e2db;
+  background-color: #f4f8f6;
+  border-left-color: #7f9f90;
+  border-left-width: 3px;
+}
+
+.cg-deliverable-surface[data-status="approved"] {
+  border-color: #7eae93;
+  background-color: #f7fbf8;
+  border-left-color: var(--cg-primary);
+  border-left-width: 3px;
+}
+
+.cg-deliverable-surface[data-status="revision_requested"] {
+  border-color: var(--cg-warning);
+  background-color: #fff;
+  border-left-color: var(--cg-warning);
+  border-left-width: 3px;
+}
