@@ -23,6 +23,9 @@ import CreatorAccountPage from "./pages/dashboard/creator/CreatorAccountPage";
 import CreatorDeliverablesPage from "./pages/dashboard/creator/CreatorDeliverablesPage";
 import AdminDashboardPage from "./pages/admin/AdminDashboardPage";
 import NotFoundPage from "./pages/NotFoundPage";
+import TermsPage from "./pages/legal/TermsPage";
+import PrivacyPage from "./pages/legal/PrivacyPage";
+import { SiteFooter } from "./components/SiteFooter";
 import { dashboardPath, readSession } from "./pages/auth/session";
 
 function SiteFrame({
@@ -45,14 +48,25 @@ function SiteFrame({
 function PublicLayout() {
   const { pathname } = useLocation();
   const landing = pathname === "/";
+  const legal = pathname === "/terms" || pathname === "/privacy";
+  const fullBleed = landing || legal;
 
   return (
     <SiteFrame
-      className={landing ? "min-h-screen bg-[#f8f8f0]" : undefined}
-      mainClassName={landing ? "landing-main" : undefined}
+      className={fullBleed ? "min-h-screen bg-[#f8f8f0]" : undefined}
+      mainClassName={fullBleed ? "landing-main" : undefined}
     >
       <Outlet />
     </SiteFrame>
+  );
+}
+
+function LegalScreen({ children }: { children: ReactNode }) {
+  return (
+    <>
+      {children}
+      <SiteFooter />
+    </>
   );
 }
 
@@ -129,6 +143,8 @@ export default function App() {
         <Route path="login" element={<LoginPage />} />
         <Route path="logout" element={<LogoutPage />} />
         <Route path="signup" element={<SignupPage />} />
+        <Route path="terms" element={<LegalScreen><TermsPage /></LegalScreen>} />
+        <Route path="privacy" element={<LegalScreen><PrivacyPage /></LegalScreen>} />
         {/* Static routes such as /dashboard and /dev rank above this catch-all. */}
         <Route path="*" element={<NotFoundPage />} />
       </Route>
