@@ -1,13 +1,15 @@
 import { Link } from "react-router";
 import { RotateCw } from "lucide-react";
 import { AppButton, AppNotice, EmptyState, LoadingSkeleton } from "../../components";
-import { useLiveSession } from "../auth/session";
+import { useLiveSession, useVerifiedAccount } from "../auth/session";
 import { CreatorApplicationFeedback, useCreatorApplications } from "./CreatorApplications";
 import { OpportunityList, useOpportunities } from "./OpportunityList";
 
 export default function CampaignListPage() {
   const session = useLiveSession();
+  const account = useVerifiedAccount(session);
   const creator = session?.role === "creator" ? session : null;
+  const postCampaign = session?.role === "business" && !session.needsOnboarding && account?.role === "business";
   const applications = useCreatorApplications(creator);
   const { load, retry } = useOpportunities(true);
   const campaigns = load.status === "ready" ? load.campaigns : [];
@@ -22,12 +24,21 @@ export default function CampaignListPage() {
               Open collaboration offers from New Jersey businesses. Drafts are not shown.
             </p>
           </div>
-          <Link
-            to={session?.role === "creator" ? "/dashboard/creator/opportunities" : "/campaigns/new"}
-            className="inline-flex min-h-10 w-full items-center justify-center rounded-xl bg-[var(--cg-primary)] px-4 py-2 text-sm font-semibold text-white no-underline sm:w-auto"
-          >
-            {session?.role === "creator" ? "My opportunities" : "Post a campaign"}
-          </Link>
+          {creator ? (
+            <Link
+              to="/dashboard/creator/opportunities"
+              className="inline-flex min-h-10 w-full items-center justify-center rounded-xl bg-[var(--cg-primary)] px-4 py-2 text-sm font-semibold text-white no-underline sm:w-auto"
+            >
+              My opportunities
+            </Link>
+          ) : postCampaign ? (
+            <Link
+              to="/campaigns/new"
+              className="inline-flex min-h-10 w-full items-center justify-center rounded-xl bg-[var(--cg-primary)] px-4 py-2 text-sm font-semibold text-white no-underline sm:w-auto"
+            >
+              Post a campaign
+            </Link>
+          ) : null}
         </div>
 
         {creator && <CreatorApplicationFeedback applications={applications} />}
@@ -54,14 +65,21 @@ export default function CampaignListPage() {
           <EmptyState
             title="No open campaigns"
             description="Published campaigns will appear here. Drafts stay hidden."
-            action={
+            action={creator ? (
               <Link
-                to={session?.role === "creator" ? "/dashboard/creator/opportunities" : "/campaigns/new"}
+                to="/dashboard/creator/opportunities"
                 className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[var(--cg-primary)] px-4 py-2 text-sm font-semibold text-white no-underline"
               >
-                {session?.role === "creator" ? "My opportunities" : "Post a campaign"}
+                My opportunities
               </Link>
-            }
+            ) : postCampaign ? (
+              <Link
+                to="/campaigns/new"
+                className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[var(--cg-primary)] px-4 py-2 text-sm font-semibold text-white no-underline"
+              >
+                Post a campaign
+              </Link>
+            ) : undefined}
           />
         ) : (
           <>

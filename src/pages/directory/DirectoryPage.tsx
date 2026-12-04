@@ -24,7 +24,7 @@ import type { Campaign } from "../../api/campaigns";
 import { countyNameKey } from "../../utils/countyNames";
 import { NJCountyMap } from "../../components/maps/NJCountyMap";
 import { NJ_COUNTY_NAMES, readCountyParams } from "../../components/maps/countyPaths";
-import { useLiveSession } from "../auth/session";
+import { useLiveSession, useVerifiedAccount } from "../auth/session";
 import { CreatorApplicationFeedback, useCreatorApplications } from "../campaigns/CreatorApplications";
 import { OpportunityList, useOpportunities } from "../campaigns/OpportunityList";
 import { countyLabel } from "../dashboard/shared/campaignLabels";
@@ -194,7 +194,9 @@ export default function DirectoryPage() {
   const [notice, setNotice] = useState("");
   const [retry, setRetry] = useState(0);
   const session = useLiveSession();
+  const account = useVerifiedAccount(session);
   const creator = showingCampaigns && session?.role === "creator" ? session : null;
+  const postCampaign = session?.role === "business" && !session.needsOnboarding && account?.role === "business";
   const applications = useCreatorApplications(creator);
   const { load: campaignLoad, countyStatus, retry: retryCampaigns } = useOpportunities(showingCampaigns);
   const handledRetry = useRef(retry);
@@ -504,12 +506,21 @@ export default function DirectoryPage() {
                 ? `No open campaigns are listed for ${place}.`
                 : noResultsDescription}
             action={noOpenCampaigns ? (
-              <Link
-                to={session?.role === "creator" ? "/dashboard/creator/opportunities" : "/campaigns/new"}
-                className="cg-focus inline-flex min-h-10 items-center justify-center rounded-xl bg-[var(--cg-primary)] px-4 py-2 text-sm font-semibold text-white no-underline"
-              >
-                {session?.role === "creator" ? "My opportunities" : "Post a campaign"}
-              </Link>
+              creator ? (
+                <Link
+                  to="/dashboard/creator/opportunities"
+                  className="cg-focus inline-flex min-h-10 items-center justify-center rounded-xl bg-[var(--cg-primary)] px-4 py-2 text-sm font-semibold text-white no-underline"
+                >
+                  My opportunities
+                </Link>
+              ) : postCampaign ? (
+                <Link
+                  to="/campaigns/new"
+                  className="cg-focus inline-flex min-h-10 items-center justify-center rounded-xl bg-[var(--cg-primary)] px-4 py-2 text-sm font-semibold text-white no-underline"
+                >
+                  Post a campaign
+                </Link>
+              ) : undefined
             ) : clearFiltersButton}
           />
         ) : (

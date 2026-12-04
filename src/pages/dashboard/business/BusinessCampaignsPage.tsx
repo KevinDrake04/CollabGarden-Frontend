@@ -99,7 +99,9 @@ export default function BusinessCampaignsPage() {
       <div className="flex flex-col gap-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <h1 className={titleClass}>My Campaigns</h1>
-          <Link to="/campaigns/new" className={linkClass}>Create campaign</Link>
+          {ready && (
+            <Link to="/campaigns/new" className={linkClass}>Create campaign</Link>
+          )}
         </div>
         {ready && (
           <BusinessSwitcher ids={ids} names={names} selected={selected} onChange={choose} />
