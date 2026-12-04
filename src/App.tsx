@@ -182,6 +182,7 @@ export default function App() {
         <Route path="dashboard/creator/account" element={<CreatorAccountPage />} />
       </Route>
 
+      <Route path="dashboard" element={<DashboardRedirect />} />
       <Route path="app/dashboard" element={<DashboardRedirect />} />
       <Route path="app/campaigns" element={<SearchRedirect to="/campaigns" />} />
       <Route path="app/campaigns/*" element={<SearchRedirect to="/campaigns" />} />
