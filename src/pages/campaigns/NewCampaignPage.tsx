@@ -393,11 +393,10 @@ export default function NewCampaignPage() {
     </div>
   );
 
-  const actionsDisabled = saved?.status === "closed" || (session != null && (
-    accountCheck !== "ready"
-    || session.role !== "business"
-    || businessIds.length === 0
-  ));
+  const authorizedBusiness = session?.role === "business"
+    && accountCheck === "ready"
+    && businessIds.length > 0;
+  const actionsDisabled = saved?.status === "closed" || !authorizedBusiness;
 
   return (
     <div className="mx-auto w-full min-w-0 max-w-3xl flex-1 px-4 py-10 text-[var(--cg-text)] md:px-8 md:py-14">
