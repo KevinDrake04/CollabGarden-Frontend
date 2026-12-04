@@ -13,7 +13,7 @@ export default function AuthCallbackPage() {
   useEffect(() => {
     // Share the one-time exchange across Strict Mode's effect cleanup and setup.
     callback.current ??= consumeGoogleCallback();
-    const { returnTo, session } = callback.current;
+    const { returnTo, role, session } = callback.current;
     let active = true;
     let sessionChanged = false;
     const stopWatching = watchSession(() => { sessionChanged = true; });
@@ -25,10 +25,13 @@ export default function AuthCallbackPage() {
         return;
       }
       writeSession(verified.session, verified.account);
+      // The verified account chooses the route. A stored signup choice never does.
       const destination = routeForSession(verified.session);
       navigate(destination, {
         replace: true,
-        state: destination === onboardingPath ? { returnTo } : null,
+        state: destination === onboardingPath
+          ? { returnTo, ...(role ? { selectedRole: role } : {}) }
+          : null,
       });
     }).catch((reason: unknown) => {
       if (!active) return;

@@ -103,10 +103,11 @@ export function RolePrompt({
   note,
 }: {
   onContinue: (role: SignupRole) => void;
-  children?: ReactNode;
+  children?: ReactNode | ((role: SignupRole | null) => ReactNode);
   note?: ReactNode;
 }) {
   const [role, setRole] = useState<SignupRole | null>(null);
+  const extra = typeof children === "function" ? children(role) : children;
 
   return (
     <div className={authCardClass}>
@@ -124,7 +125,7 @@ export function RolePrompt({
       >
         Continue
       </AppButton>
-      {children}
+      {extra}
     </div>
   );
 }

@@ -12,7 +12,7 @@ import { AuthFrame } from "./AuthFrame";
 import { GoogleOnboarding } from "./GoogleOnboarding";
 import type { GoogleEntry } from "./googleAuth";
 import type { CompletedProfile } from "./ProfileCompletionForm";
-import type { SignupRole } from "./RoleSelectModal";
+import { parseSignupRole, type SignupRole } from "./RoleSelectModal";
 import {
   dashboardPath,
   expireSession,
@@ -27,6 +27,12 @@ import {
 function readReturnTo(state: unknown): GoogleEntry {
   if (!state || typeof state !== "object" || !("returnTo" in state)) return "/login";
   return state.returnTo === "/signup" ? "/signup" : "/login";
+}
+
+function readSelectedRole(state: unknown): SignupRole | null {
+  if (!state || typeof state !== "object" || !("selectedRole" in state)) return null;
+  const selectedRole = state.selectedRole;
+  return parseSignupRole(typeof selectedRole === "string" ? selectedRole : null);
 }
 
 function submissionError(error: unknown) {
@@ -164,6 +170,7 @@ export default function OnboardingPage() {
     <AuthFrame>
       <GoogleOnboarding
         returnTo={readReturnTo(location.state)}
+        initialRole={readSelectedRole(location.state)}
         email={session.email}
         submitProfile={(role, profile) => finishOnboarding(role, profile, navigate)}
       />

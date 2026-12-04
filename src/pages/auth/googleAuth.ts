@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sessionFromTokens } from "../../api/auth";
+import type { SignupRole } from "./RoleSelectModal";
 
 const callbackPath = "/auth/callback";
 const attemptKey = "collabgarden.google-sign-in";
@@ -8,6 +9,26 @@ const verifierKey = `${sdkStorageKey}-code-verifier`;
 const expiredMessage = "This Google sign-in link is incomplete or expired. Start again from login or signup.";
 
 export type GoogleEntry = "/login" | "/signup";
+
+// A signup choice carried through the redirect. It is not an account role.
+function formRole(value: unknown): SignupRole | null {
+  return value === "business" || value === "creator" ? value : null;
+}
+
+function rememberAttempt(returnTo: GoogleEntry, role: SignupRole | null) {
+  const value = role ? `${returnTo}?${new URLSearchParams({ role })}` : returnTo;
+  sessionStorage.setItem(attemptKey, value);
+}
+
+function readAttempt(stored: string | null): { returnTo: GoogleEntry; role: SignupRole | null } | null {
+  if (!stored) return null;
+  const splitAt = stored.indexOf("?");
+  const path = splitAt === -1 ? stored : stored.slice(0, splitAt);
+  if (path !== "/login" && path !== "/signup") return null;
+  if (path !== "/signup" || splitAt === -1) return { returnTo: path, role: null };
+  const role = formRole(new URLSearchParams(stored.slice(splitAt + 1)).get("role"));
+  return { returnTo: path, role };
+}
 
 function readGoogleConfig() {
   // Stay off on insecure pages, and unless the flag, origin, and publishable key are all present.
@@ -54,9 +75,10 @@ function googleClient() {
   return client;
 }
 
-export async function startGoogleSignIn(returnTo: GoogleEntry) {
+export async function startGoogleSignIn(returnTo: GoogleEntry, role?: SignupRole | null) {
   const supabase = await googleClient();
-  sessionStorage.setItem(attemptKey, returnTo);
+  const selected = returnTo === "/signup" ? formRole(role) : null;
+  rememberAttempt(returnTo, selected);
   try {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
@@ -129,13 +151,18 @@ export function consumeGoogleCallback() {
   window.history.replaceState(window.history.state, "", callbackPath);
 
   let entry: GoogleEntry | null = null;
+  let role: SignupRole | null = null;
   try {
     const stored = sessionStorage.getItem(attemptKey);
     sessionStorage.removeItem(attemptKey);
-    if (stored === "/login" || stored === "/signup") entry = stored;
+    const attempt = readAttempt(stored);
+    if (attempt) {
+      entry = attempt.returnTo;
+      role = attempt.role;
+    }
   } catch {
     // Missing attempt context is handled like an expired sign-in link.
   }
 
-  return { returnTo: entry ?? "/login", session: verifyGoogleSession(callbackUrl, entry) };
+  return { returnTo: entry ?? "/login", role, session: verifyGoogleSession(callbackUrl, entry) };
 }

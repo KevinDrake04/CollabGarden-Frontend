@@ -313,6 +313,7 @@ function SignupForm({ role }: { role: SignupRole }) {
 
       <GoogleSignInButton
         returnTo="/signup"
+        role={role}
         isDisabled={locked}
         onComingSoon={() => {
           if (locked) return;
@@ -354,13 +355,17 @@ export default function SignupPage() {
         <SignupForm key={role} role={role} />
       ) : (
         <RolePrompt onContinue={(next) => setParams({ role: next })}>
-          <GoogleSignInButton returnTo="/signup" />
-          <p className="mt-4 text-center text-sm">
-            Already have an account?{" "}
-            <Link to="/login" className="cg-focus font-semibold text-[var(--cg-primary-dark)] no-underline">
-              Log in
-            </Link>
-          </p>
+          {(selected) => (
+            <>
+              <GoogleSignInButton returnTo="/signup" role={selected} />
+              <p className="mt-4 text-center text-sm">
+                Already have an account?{" "}
+                <Link to="/login" className="cg-focus font-semibold text-[var(--cg-primary-dark)] no-underline">
+                  Log in
+                </Link>
+              </p>
+            </>
+          )}
         </RolePrompt>
       )}
     </AuthFrame>

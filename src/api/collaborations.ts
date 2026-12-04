@@ -277,6 +277,7 @@ export async function loadCreatorCampaignDeliverables(
   if (campaigns.status === "fulfilled") {
     for (const campaign of campaigns.value) candidates.set(campaign.campaign_id, campaign);
   }
+  const applicationsKnown = items.status === "fulfilled" && Array.isArray(items.value);
   const accepted = new Set<number>();
   if (items.status === "fulfilled") {
     for (const item of items.value ?? []) {
@@ -295,9 +296,13 @@ export async function loadCreatorCampaignDeliverables(
 
   const results = await Promise.all([...candidates].map(async ([id, summary]) => {
     const acceptedApplication = accepted.has(id);
+    // Only a campaign owner can read the roster. Creators receive 404, so that
+    // call cannot prove an assignment. Accepted applications already cover both
+    // accepted applicants and direct assignments.
+    const canReadRoster = session.role === "business" || session.role === "admin";
     const [rows, roster] = await Promise.allSettled([
       getCampaignDeliverables(id, token, signal),
-      acceptedApplication ? [] : listCampaignCreators(id, token, signal),
+      acceptedApplication || applicationsKnown || !canReadRoster ? [] : listCampaignCreators(id, token, signal),
     ]);
     const rowsError = readFailure(rows);
     const rosterError = readFailure(roster);

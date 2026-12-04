@@ -8,7 +8,7 @@ import {
   useSignupCounties,
   type CompletedProfile,
 } from "./ProfileCompletionForm";
-import { RolePrompt, type SignupRole } from "./RoleSelectModal";
+import { parseSignupRole, RolePrompt, type SignupRole } from "./RoleSelectModal";
 
 type SubmitGoogleProfile = (role: SignupRole, profile: CompletedProfile) => Promise<void>;
 
@@ -24,13 +24,15 @@ function SignedInEmail({ email }: { email?: string }) {
 export function GoogleOnboarding({
   returnTo,
   email,
+  initialRole = null,
   submitProfile,
 }: {
   returnTo: GoogleEntry;
   email?: string;
+  initialRole?: SignupRole | null;
   submitProfile: SubmitGoogleProfile;
 }) {
-  const [role, setRole] = useState<SignupRole | null>(null);
+  const [role, setRole] = useState<SignupRole | null>(() => parseSignupRole(initialRole));
   const counties = useSignupCounties();
   const [draft, setDraft] = useState(emptyProfileDraft);
   const [submission, setSubmission] = useState<Submission>({ status: "editing" });

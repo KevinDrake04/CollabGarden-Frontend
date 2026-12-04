@@ -569,6 +569,46 @@ function StatusGroups({
   );
   const current = deliverableTabs.find((tab) => tab.id === selected) ?? deliverableTabs[0];
   const rows = deliverablesForStatus(workspace, current.id);
+  const revisionRows = deliverablesForStatus(workspace, "revision_requested");
+
+  function renderRow({ deliverable, campaignName }: { deliverable: Deliverable; campaignName: string }) {
+    const reason = draftSubmitBlockReason(deliverable.status);
+    const submitting = pending?.action === "submit" && pending.id === deliverable.deliverable_id;
+    const resubmit = deliverable.status === "revision_requested";
+    return (
+      <DeliverableCard
+        key={deliverable.deliverable_id}
+        deliverable={toDeliverableSummary(
+          deliverable,
+          campaignName,
+          workspace.creatorNames[deliverable.creator_id],
+        )}
+      >
+        {deliverable.status !== "draft" && (
+          <DeliverableFeedback deliverable={deliverable} session={workspace.session} />
+        )}
+        {!reason && (
+          <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-[var(--cg-border)] pt-3">
+            <AppButton
+              variant="secondary"
+              isDisabled={pending !== null}
+              aria-label={`Edit ${deliverable.title}`}
+              onPress={() => onEdit(deliverable)}
+            >
+              Edit
+            </AppButton>
+            <AppButton
+              isDisabled={pending !== null}
+              aria-label={`${resubmit ? "Resubmit" : "Submit"} ${deliverable.title}`}
+              onPress={() => onSubmit(deliverable)}
+            >
+              {submitting ? "Submitting..." : resubmit ? "Resubmit" : "Submit"}
+            </AppButton>
+          </div>
+        )}
+      </DeliverableCard>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-3">
@@ -578,6 +618,11 @@ function StatusGroups({
         <p className="text-sm text-[var(--cg-muted)]">
           Submit is available for drafts and revision requests.
         </p>
+      )}
+      {selected !== "revision_requested" && revisionRows.length > 0 && (
+        <div className="flex flex-col gap-3" aria-live="polite">
+          {revisionRows.map((row) => renderRow(row))}
+        </div>
       )}
       <CategoryTabs
         label="Deliverable status"
@@ -599,43 +644,7 @@ function StatusGroups({
           <p className="text-sm">{current.empty}</p>
         ) : (
           <div className="flex flex-col gap-3">
-            {rows.map(({ deliverable, campaignName }) => {
-              const reason = draftSubmitBlockReason(deliverable.status);
-              const submitting = pending?.action === "submit" && pending.id === deliverable.deliverable_id;
-              return (
-                <DeliverableCard
-                  key={deliverable.deliverable_id}
-                  deliverable={toDeliverableSummary(
-                    deliverable,
-                    campaignName,
-                    workspace.creatorNames[deliverable.creator_id],
-                  )}
-                >
-                  {current.id !== "draft" && (
-                    <DeliverableFeedback deliverable={deliverable} session={workspace.session} />
-                  )}
-                  {!reason && (
-                    <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-[var(--cg-border)] pt-3">
-                      <AppButton
-                        variant="secondary"
-                        isDisabled={pending !== null}
-                        aria-label={`Edit ${deliverable.title}`}
-                        onPress={() => onEdit(deliverable)}
-                      >
-                        Edit
-                      </AppButton>
-                      <AppButton
-                        isDisabled={pending !== null}
-                        aria-label={`${current.id === "revision_requested" ? "Resubmit" : "Submit"} ${deliverable.title}`}
-                        onPress={() => onSubmit(deliverable)}
-                      >
-                        {submitting ? "Submitting..." : current.id === "revision_requested" ? "Resubmit" : "Submit"}
-                      </AppButton>
-                    </div>
-                  )}
-                </DeliverableCard>
-              );
-            })}
+            {rows.map((row) => renderRow(row))}
           </div>
         )}
       </CategoryTabs>

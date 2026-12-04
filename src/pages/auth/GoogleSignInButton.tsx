@@ -1,13 +1,16 @@
 import { useState } from "react";
 import { AppButton, AppNotice } from "../../components";
 import { googleOAuthAvailable, startGoogleSignIn, type GoogleEntry } from "./googleAuth";
+import type { SignupRole } from "./RoleSelectModal";
 
 export function GoogleSignInButton({
   returnTo,
+  role = null,
   isDisabled = false,
   onComingSoon,
 }: {
   returnTo: GoogleEntry;
+  role?: SignupRole | null;
   isDisabled?: boolean;
   // Signup keeps the existing placeholder until Google sign-in is turned on.
   onComingSoon?: () => void;
@@ -25,7 +28,7 @@ export function GoogleSignInButton({
     setStarting(true);
     setError("");
     try {
-      await startGoogleSignIn(returnTo);
+      await startGoogleSignIn(returnTo, role);
     } catch {
       setError("We couldn't start Google sign-in. Please try again or use email and password.");
     } finally {
