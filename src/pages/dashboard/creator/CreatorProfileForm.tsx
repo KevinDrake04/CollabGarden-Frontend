@@ -20,7 +20,7 @@ import {
 import { isPublicHttpUrl } from "../../../utils/profileUrl";
 import { isSocialPlatform, type CreatorSocialLink } from "../../../utils/socialLinks";
 import { emptyProfileImage, ProfileImageField } from "../shared/ProfileImageField";
-import { AccountField } from "../shared/workspaceSession";
+import { ReadOnlyField } from "../shared/workspaceSession";
 import { SamplePostsField, type SamplePostDraft } from "./SamplePostsField";
 
 type PostErrors = { url?: string; caption?: string };
@@ -162,7 +162,7 @@ export function CreatorProfileForm({
   }
 
   const followerOptions = [
-    { value: "none", label: "Not listed" },
+    { value: "none", label: "Not specified" },
     ...followerRanges.map((range) => ({ value: range, label: range })),
   ];
   if (profile.follower_range && !followerOptions.some(({ value }) => value === profile.follower_range)) {
@@ -238,9 +238,6 @@ export function CreatorProfileForm({
   return (
     <form noValidate aria-label="Edit profile" className="mt-6 flex flex-col gap-4" onSubmit={onSubmit}>
       <h3 className="text-lg font-semibold text-[var(--cg-primary-dark)]">Edit profile</h3>
-      <dl>
-        <AccountField label="Email">{email}</AccountField>
-      </dl>
       <ProfileImageField
         label="Profile image"
         name={draft.displayName || profile.display_name}
@@ -252,7 +249,10 @@ export function CreatorProfileForm({
           setAlert("");
         }}
       />
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid items-start gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <ReadOnlyField label="Email" value={email} />
+        </div>
         <AppInput
           label="Display name"
           name="displayName"
@@ -305,39 +305,43 @@ export function CreatorProfileForm({
           disabled={disabled}
         />
       </div>
-      <CreatorSocialLinks
-        links={draft.socialLinks}
-        onChange={(socialLinks) => patchDraft({ socialLinks })}
-        disabled={disabled || hasUnsupportedLinks}
-        note={hasUnsupportedLinks
-          ? "Your saved social links include a platform this editor cannot change. They will be kept."
-          : "Optional. A saved link is not a login and does not verify the account."}
-      />
-      <SamplePostsField
-        posts={draft.posts}
-        errors={errors.posts}
-        disabled={disabled}
-        onChange={(key, patch) => {
-          setDraft((current) => ({
-            ...current,
-            posts: current.posts.map((post) => (post.key === key ? { ...post, ...patch } : post)),
-          }));
-          clearPostError(key);
-        }}
-        onRemove={(key) => {
-          setDraft((current) => ({ ...current, posts: current.posts.filter((post) => post.key !== key) }));
-          clearPostError(key);
-        }}
-        onAdd={() => {
-          const row = { key: `new-${++nextPostKey.current}`, postId: null, url: "", caption: "" };
-          setDraft((current) => ({ ...current, posts: [...current.posts, row] }));
-          setAlert("");
-        }}
-      />
+      <div className="border-t border-[var(--cg-border)] pt-4">
+        <CreatorSocialLinks
+          links={draft.socialLinks}
+          onChange={(socialLinks) => patchDraft({ socialLinks })}
+          disabled={disabled || hasUnsupportedLinks}
+          note={hasUnsupportedLinks
+            ? "Your saved social links include a platform this editor cannot change. They will be kept."
+            : "Optional. A saved link is not a login and does not verify the account."}
+        />
+      </div>
+      <div className="border-t border-[var(--cg-border)] pt-4">
+        <SamplePostsField
+          posts={draft.posts}
+          errors={errors.posts}
+          disabled={disabled}
+          onChange={(key, patch) => {
+            setDraft((current) => ({
+              ...current,
+              posts: current.posts.map((post) => (post.key === key ? { ...post, ...patch } : post)),
+            }));
+            clearPostError(key);
+          }}
+          onRemove={(key) => {
+            setDraft((current) => ({ ...current, posts: current.posts.filter((post) => post.key !== key) }));
+            clearPostError(key);
+          }}
+          onAdd={() => {
+            const row = { key: `new-${++nextPostKey.current}`, postId: null, url: "", caption: "" };
+            setDraft((current) => ({ ...current, posts: [...current.posts, row] }));
+            setAlert("");
+          }}
+        />
+      </div>
       {alert && (
         <p ref={alertRef} role="alert" className="text-sm text-[var(--cg-error)]">{alert}</p>
       )}
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center gap-3 border-t border-[var(--cg-border)] pt-4">
         <AppButton type="submit" isDisabled={disabled || image.checking}>
           {submitting ? "Saving..." : "Save changes"}
         </AppButton>

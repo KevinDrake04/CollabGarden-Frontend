@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type FormEvent, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { Eye, EyeOff } from "lucide-react";
 import { FieldError, InputGroup, Label, TextField } from "@heroui/react";
@@ -8,93 +8,74 @@ import {
   AppNotice,
 } from "../../components";
 import { signup } from "../../api/auth";
-import { loadCounties } from "../../api/directory";
+import { AuthFrame, authCardClass, authHeadingClass, authLeadClass } from "./AuthFrame";
+import { GoogleSignInButton } from "./GoogleSignInButton";
 import {
   parseSignupRole,
-  RoleOptions,
+  RolePrompt,
+  signupRoleSummary,
   type SignupRole,
 } from "./RoleSelectModal";
 import {
+  emptyProfileDraft,
   ProfileCompletionForm,
+  useSignupCounties,
   type CompletedProfile,
-  type CountyOptions,
-  type ProfileDraft,
 } from "./ProfileCompletionForm";
-import { dashboardPath, watchSession, writeSession } from "./session";
+import { routeForSession, watchSession, writeSession } from "./session";
 
 const manualLoginMessage =
   "Your account was created, but we couldn't sign you in automatically. Log in to continue.";
 
-const cardClass =
-  "rounded-2xl border border-[var(--cg-border)] bg-white p-6 shadow-sm md:p-8";
-
-function AuthFrame({ children }: { children: ReactNode }) {
-  return (
-    <div className="-mx-12 -mt-12 flex-1 bg-[#f8f8f0] max-[700px]:-mx-5 max-[700px]:-mt-8">
-      <div className="mx-auto grid w-full max-w-6xl items-center gap-8 px-4 py-10 md:grid-cols-2 md:gap-12 md:px-8 md:py-14">
-        <div className="hidden overflow-hidden rounded-2xl md:block">
-          <img
-            src="/images/cafe-collab.jpg"
-            alt="People meeting over coffee and a laptop in a cafe"
-            className="aspect-[4/5] w-full object-cover"
-          />
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function RolePrompt({
-  onContinue,
-}: {
-  onContinue: (role: SignupRole) => void;
-}) {
-  const [role, setRole] = useState<SignupRole | null>(null);
-
-  return (
-    <div className={cardClass}>
-      <h1 className="font-bold tracking-tight text-balance text-[var(--cg-primary-dark)]">
-        How would you like to join CollabGarden?
-      </h1>
-      <div className="mt-6">
-        <RoleOptions selected={role} onSelect={setRole} />
-      </div>
-      <AppButton
-        className="mt-6 w-full"
-        isDisabled={!role}
-        onPress={() => {
-          if (role) onContinue(role);
-        }}
-      >
-        Continue
-      </AppButton>
-      <p className="mt-4 text-center text-sm">
-        Already have an account?{" "}
-        <Link
-          to="/login"
-          className="font-semibold text-[var(--cg-primary-dark)] no-underline"
-        >
-          Log in
-        </Link>
-      </p>
-    </div>
-  );
-}
+const signupSteps = [
+  { id: 1, label: "Account" },
+  { id: 2, label: "Profile" },
+] as const;
 
 function StepMarks({ step }: { step: 1 | 2 }) {
   return (
-    <div className="mb-4 flex items-center gap-2" aria-label={`Step ${step} of 2`}>
-      {[1, 2].map((item) => (
-        <span
-          key={item}
-          aria-hidden="true"
-          className={`h-1 w-8 rounded-full ${
-            item <= step ? "bg-[var(--cg-primary)]" : "bg-[var(--cg-border)]"
-          }`}
-        />
-      ))}
-    </div>
+    <ol aria-label={`Step ${step} of 2`} className="mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+      {signupSteps.map((item, index) => {
+        const state = item.id < step ? "done" : item.id === step ? "current" : "upcoming";
+        return (
+          <li
+            key={item.id}
+            className="flex items-center gap-2"
+            aria-current={state === "current" ? "step" : undefined}
+          >
+            {index > 0 && (
+              <span
+                aria-hidden="true"
+                className={`h-px w-4 shrink-0 ${item.id <= step ? "bg-[var(--cg-primary)]" : "bg-[var(--cg-border)]"}`}
+              />
+            )}
+            <span
+              className={`inline-flex items-center gap-1.5 ${
+                state === "current"
+                  ? "font-semibold text-[var(--cg-primary-dark)]"
+                  : state === "done"
+                    ? "font-medium text-[var(--cg-primary)]"
+                    : "text-[var(--cg-muted)]"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`inline-flex size-6 items-center justify-center rounded-full text-xs ${
+                  state === "current"
+                    ? "bg-[var(--cg-primary)] text-white"
+                    : state === "done"
+                      ? "bg-[var(--cg-background)] text-[var(--cg-primary-dark)]"
+                      : "border border-[var(--cg-border)] text-[var(--cg-muted)]"
+                }`}
+              >
+                {item.id}
+              </span>
+              {item.label}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -107,14 +88,9 @@ function SignupForm({ role }: { role: SignupRole }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [counties, setCounties] = useState<CountyOptions>("loading");
+  const counties = useSignupCounties();
   const [step, setStep] = useState<1 | 2>(1);
-  const [draft, setDraft] = useState<ProfileDraft>({
-    name: "",
-    countyId: "",
-    links: [],
-    agreed: false,
-  });
+  const [draft, setDraft] = useState(emptyProfileDraft);
   const [emailError, setEmailError] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [submitError, setSubmitError] = useState("");
@@ -129,13 +105,6 @@ function SignupForm({ role }: { role: SignupRole }) {
   useLayoutEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
-  }, []);
-
-  useEffect(() => {
-    loadCounties().then(
-      (list) => { if (mounted.current) setCounties(list); },
-      () => { if (mounted.current) setCounties("error"); },
-    );
   }, []);
 
   function onContinue(event: FormEvent<HTMLFormElement>) {
@@ -193,7 +162,7 @@ function SignupForm({ role }: { role: SignupRole }) {
       }
     }
     if (session) {
-      navigate(dashboardPath(session.role), { replace: true });
+      navigate(routeForSession(session), { replace: true });
       return;
     }
     setStep(1);
@@ -201,18 +170,14 @@ function SignupForm({ role }: { role: SignupRole }) {
   }
 
   const heading = isBusiness ? "Join as a business" : "Join as a creator";
-  const summary = isBusiness
-    ? "Find and collaborate with local creators."
-    : "Connect with businesses and discover opportunities.";
+  const summary = signupRoleSummary(role);
 
   if (step === 2) {
     return (
-      <div className={cardClass}>
+      <div className={authCardClass}>
         <StepMarks step={2} />
-        <h1 className="font-bold tracking-tight text-[var(--cg-primary-dark)]">
-          {heading}
-        </h1>
-        <p className="mt-2 text-sm">{summary}</p>
+        <h1 className={authHeadingClass}>{heading}</h1>
+        <p className={authLeadClass}>{summary}</p>
         <ProfileCompletionForm
           role={role}
           counties={counties}
@@ -226,7 +191,6 @@ function SignupForm({ role }: { role: SignupRole }) {
             <AppButton
               type="button"
               variant="secondary"
-              className="border border-[var(--cg-border)] bg-white"
               onPress={() => {
                 if (submitting) return;
                 setSubmitError("");
@@ -246,18 +210,16 @@ function SignupForm({ role }: { role: SignupRole }) {
   }
 
   return (
-    <form noValidate onSubmit={onContinue} className={cardClass}>
+    <form noValidate onSubmit={onContinue} className={authCardClass}>
       <StepMarks step={1} />
-      <h1 className="font-bold tracking-tight text-[var(--cg-primary-dark)]">
-        {heading}
-      </h1>
-      <p className="mt-2 text-sm">
-        {summary}{" "}
+      <h1 className={authHeadingClass}>{heading}</h1>
+      <p className={authLeadClass}>{summary}</p>
+      <p className="mt-1 text-sm">
         <Link
           to="/signup"
           aria-disabled={locked}
           tabIndex={locked ? -1 : undefined}
-          className={`font-semibold whitespace-nowrap no-underline ${
+          className={`cg-focus font-semibold no-underline ${
             locked
               ? "pointer-events-none text-[var(--cg-muted)]"
               : "text-[var(--cg-primary-dark)]"
@@ -309,19 +271,23 @@ function SignupForm({ role }: { role: SignupRole }) {
               }}
             />
             <InputGroup.Suffix>
-              <button
-                type="button"
-                className="inline-flex cursor-pointer items-center text-[var(--cg-muted)]"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                aria-pressed={showPassword}
-                onClick={() => setShowPassword((current) => !current)}
-              >
-                {showPassword ? (
-                  <EyeOff size={18} aria-hidden="true" />
-                ) : (
-                  <Eye size={18} aria-hidden="true" />
-                )}
-              </button>
+              <span className="relative inline-flex size-[18px] shrink-0">
+                <button
+                  type="button"
+                  className="absolute top-1/2 left-1/2 z-10 inline-flex size-11 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-[var(--cg-muted)] outline-none focus:[&>span]:outline-2 focus:[&>span]:outline-offset-2 focus:[&>span]:outline-solid focus:[&>span]:outline-[var(--cg-primary-dark)]"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((current) => !current)}
+                >
+                  <span className="inline-flex size-[18px] items-center justify-center rounded-md">
+                    {showPassword ? (
+                      <EyeOff size={18} aria-hidden="true" />
+                    ) : (
+                      <Eye size={18} aria-hidden="true" />
+                    )}
+                  </span>
+                </button>
+              </span>
             </InputGroup.Suffix>
           </InputGroup>
           {passwordError && (
@@ -345,40 +311,20 @@ function SignupForm({ role }: { role: SignupRole }) {
         Continue
       </AppButton>
 
-      <div className="mt-4 flex items-center gap-3 text-xs text-[var(--cg-muted)]">
-        <span className="h-px flex-1 bg-[var(--cg-border)]" />
-        or
-        <span className="h-px flex-1 bg-[var(--cg-border)]" />
-      </div>
-
-      <AppButton
-        type="button"
-        variant="secondary"
-        className="mt-4 w-full gap-2 border border-[var(--cg-border)] bg-white text-[var(--cg-primary-dark)]"
+      <GoogleSignInButton
+        returnTo="/signup"
         isDisabled={locked}
-        onPress={() => {
+        onComingSoon={() => {
           if (locked) return;
           setNotice("Continue with Google is coming soon.");
         }}
-      >
-        <img
-          src="/icons/social/google.svg"
-          alt=""
-          width={18}
-          height={18}
-          className="h-4 w-4 shrink-0"
-        />
-        Continue with Google
-        <span className="rounded-full bg-[var(--cg-background)] px-2 py-0.5 text-xs font-semibold text-[var(--cg-primary-dark)]">
-          Coming soon
-        </span>
-      </AppButton>
+      />
 
       <p className="mt-4 text-center text-sm">
         {completed ? (
           <Link
             to="/login"
-            className="font-semibold text-[var(--cg-primary-dark)] no-underline"
+            className="cg-focus font-semibold text-[var(--cg-primary-dark)] no-underline"
           >
             Log in to your account
           </Link>
@@ -387,7 +333,7 @@ function SignupForm({ role }: { role: SignupRole }) {
             Already have an account?{" "}
             <Link
               to="/login"
-              className="font-semibold text-[var(--cg-primary-dark)] no-underline"
+              className="cg-focus font-semibold text-[var(--cg-primary-dark)] no-underline"
             >
               Log in
             </Link>
@@ -407,11 +353,15 @@ export default function SignupPage() {
       {role ? (
         <SignupForm key={role} role={role} />
       ) : (
-        <RolePrompt
-          onContinue={(next) => {
-            setParams({ role: next });
-          }}
-        />
+        <RolePrompt onContinue={(next) => setParams({ role: next })}>
+          <GoogleSignInButton returnTo="/signup" />
+          <p className="mt-4 text-center text-sm">
+            Already have an account?{" "}
+            <Link to="/login" className="cg-focus font-semibold text-[var(--cg-primary-dark)] no-underline">
+              Log in
+            </Link>
+          </p>
+        </RolePrompt>
       )}
     </AuthFrame>
   );

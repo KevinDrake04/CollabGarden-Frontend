@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { AuthError, fetchAccount, roleOf, type AccountProfile, type AccountRole, type Session, type VerifiedSession } from "../../api/auth";
+import { AuthError, fetchAccount, roleOf, sessionForAccount, type AccountProfile, type AccountRole, type Session, type VerifiedSession } from "../../api/auth";
+import { subscribeOnboardingRequired } from "../../api/onboardingRequired";
 
 const storageKey = "collabgarden.session";
 const expiredKey = "collabgarden.session-expired";
@@ -33,20 +34,36 @@ export function readSession(): Session | null {
     const raw = sessionStorage.getItem(storageKey);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<Session>;
+    if (typeof parsed.accessToken !== "string" || !parsed.accessToken) return null;
+    if (typeof parsed.userId !== "string" || !parsed.userId) return null;
+    if (typeof parsed.email !== "string" || !parsed.email) return null;
+    const refreshToken = typeof parsed.refreshToken === "string" && parsed.refreshToken
+      ? parsed.refreshToken
+      : undefined;
     const role = roleOf(parsed.role);
-    if (!parsed.accessToken || !parsed.userId || !parsed.email || !role) return null;
-    const session: Session = {
-      accessToken: parsed.accessToken,
-      userId: parsed.userId,
+    const account = {
+      id: parsed.userId,
       email: parsed.email,
+      businessId: null as number | null,
+      businessIds: null as number[] | null,
+      creatorId: null,
+      displayName: null,
+    };
+    if (parsed.needsOnboarding === true || parsed.role === null) {
+      return sessionForAccount({
+        ...account,
+        role: null,
+        needsOnboarding: true,
+      }, { accessToken: parsed.accessToken, refreshToken });
+    }
+    if (!role) return null;
+    return sessionForAccount({
+      ...account,
       role,
+      needsOnboarding: false,
       businessId: storedBusinessId(parsed),
       businessIds: storedBusinessIds(parsed),
-    };
-    if (typeof parsed.refreshToken === "string" && parsed.refreshToken) {
-      session.refreshToken = parsed.refreshToken;
-    }
-    return session;
+    }, { accessToken: parsed.accessToken, refreshToken });
   } catch {
     return null;
   }
@@ -111,10 +128,28 @@ export function watchSession(onChange: () => void) {
   return () => window.removeEventListener(sessionEvent, onChange);
 }
 
+export const onboardingPath = "/onboarding";
+
 export function dashboardPath(role: AccountRole) {
   if (role === "business") return "/dashboard/business";
   if (role === "creator") return "/dashboard/creator";
   return "/dashboard/admin";
+}
+
+export function routeForSession(session: Session) {
+  if (session.needsOnboarding) return onboardingPath;
+  return dashboardPath(session.role);
+}
+
+export function roleHome(role: AccountRole | null) {
+  return role ? dashboardPath(role) : onboardingPath;
+}
+
+export function isRoleProtectedPath(pathname: string) {
+  return pathname === "/dashboard"
+    || pathname.startsWith("/dashboard/")
+    || pathname === "/campaigns/new"
+    || /^\/campaigns\/\d+\/edit$/.test(pathname);
 }
 
 function allowedPath(pathname: string, role: AccountRole) {
@@ -125,6 +160,7 @@ function allowedPath(pathname: string, role: AccountRole) {
     || pathname === "/signup"
     || pathname === "/terms"
     || pathname === "/privacy"
+    || pathname === "/contact"
   ) {
     return true;
   }
@@ -147,7 +183,8 @@ function allowedPath(pathname: string, role: AccountRole) {
     || pathname === "/dashboard/admin/approvals"
     || pathname === "/dashboard/admin/accounts"
     || pathname === "/dashboard/admin/founding-members"
-    || pathname === "/dashboard/admin/campaigns";
+    || pathname === "/dashboard/admin/campaigns"
+    || pathname === "/dashboard/admin/messages";
 }
 
 function safeReturnPath(value: unknown) {
@@ -171,6 +208,11 @@ export function pathAfterLogin(from: unknown, role: AccountRole) {
   const target = safeReturnPath(from);
   if (!target || !allowedPath(target.pathname, role)) return fallback;
   return `${target.pathname}${target.search}${target.hash}`;
+}
+
+export function routeAfterLogin(session: Session, from: unknown) {
+  if (session.needsOnboarding) return routeForSession(session);
+  return pathAfterLogin(from, session.role);
 }
 
 // Send an expired workspace session to login and remember this page.
@@ -219,6 +261,7 @@ function sameSession(left: Session, right: Session) {
     && left.userId === right.userId
     && left.email === right.email
     && left.role === right.role
+    && left.needsOnboarding === right.needsOnboarding
     && left.businessId === right.businessId
     && JSON.stringify(left.businessIds) === JSON.stringify(right.businessIds);
 }
@@ -236,15 +279,11 @@ export async function verifySession(signal?: AbortSignal) {
     if (account.id !== current.userId) {
       throw new AuthError(200, "The account response did not match the signed-in user.");
     }
-    const next: Session = {
+    const next = sessionForAccount(account, {
       accessToken: current.accessToken,
-      userId: account.id,
-      email: account.email || stored.email,
-      role: account.role,
-      businessId: account.businessId,
-      businessIds: account.businessIds,
-    };
-    if (stored.refreshToken) next.refreshToken = stored.refreshToken;
+      refreshToken: stored.refreshToken,
+      fallbackEmail: stored.email,
+    });
     if (!sameSession(stored, next)) writeSession(next, account);
     else if (!verified || !sameSessionIdentity(verified.session, next) || JSON.stringify(verified.account) !== JSON.stringify(account)) {
       verified = { session: next, account };
@@ -265,3 +304,14 @@ export async function verifySession(signal?: AbortSignal) {
 export async function refreshSession(signal?: AbortSignal): Promise<Session | null> {
   return (await verifySession(signal))?.session ?? null;
 }
+
+let onboardingCheck: Promise<unknown> | null = null;
+
+// A matching 403 only refreshes this login from /auth/me. It does not invent a role.
+subscribeOnboardingRequired((accessToken) => {
+  const current = readSession();
+  if (!current || current.accessToken !== accessToken || current.needsOnboarding || onboardingCheck) return;
+  onboardingCheck = verifySession().catch(() => {}).finally(() => {
+    onboardingCheck = null;
+  });
+});

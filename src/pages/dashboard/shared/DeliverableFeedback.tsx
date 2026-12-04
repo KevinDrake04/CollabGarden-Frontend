@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AppButton, AppNotice } from "../../../components";
 import {
   collaborationErrorMessage,
@@ -14,20 +14,28 @@ type History =
   | { status: "error"; message: string }
   | { status: "ready"; entries: Feedback[] };
 
-function FeedbackEntry({ entry }: { entry: Feedback }) {
+function isUnresolvedRevision(entry: Feedback) {
+  return entry.feedback_type === "revision_request" && !entry.resolved_at;
+}
+
+function FeedbackEntry({ entry, showStatus = true }: { entry: Feedback; showStatus?: boolean }) {
   const revision = entry.feedback_type === "revision_request";
   return (
-    <div className="flex flex-col gap-1 text-sm">
-      <p className="font-medium">
-        {revision ? "Revision requested" : "Approved"}
-        {revision && entry.resolved_at && " (resolved)"}
-      </p>
+    <div className={revision
+      ? "flex flex-col gap-1.5 rounded-xl border-l-2 border-l-[var(--cg-warning)] bg-[#fffcf5] px-3 py-2.5 text-sm leading-5 text-[var(--cg-text)]"
+      : "flex flex-col gap-1.5 rounded-xl border-l-2 border-l-[var(--cg-primary)] bg-[#f3f6f4] px-3 py-2.5 text-sm leading-5 text-[var(--cg-text)]"}>
+      {showStatus && (
+        <p className="font-semibold leading-5">
+          {revision ? "Revision requested" : "Approved"}
+          {revision && entry.resolved_at && " (resolved)"}
+        </p>
+      )}
       {entry.created_at && (
-        <time dateTime={entry.created_at} className="text-xs text-[var(--cg-muted)]">
+        <time dateTime={entry.created_at} className="text-xs leading-4 text-[#4f625a]">
           {new Date(entry.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
         </time>
       )}
-      <p className="whitespace-pre-wrap break-words">{entry.comment || "No comment."}</p>
+      <p className="whitespace-pre-wrap break-words leading-6">{entry.comment || "No comment."}</p>
     </div>
   );
 }
@@ -35,58 +43,88 @@ function FeedbackEntry({ entry }: { entry: Feedback }) {
 export function DeliverableFeedback({ deliverable, session }: { deliverable: Deliverable; session: Session }) {
   const [history, setHistory] = useState<History | null>(null);
   const latest = deliverable.latest_feedback;
-  const historyIncludesLatest = history?.status === "ready" &&
-    history.entries.some((entry) => entry.feedback_id === latest?.feedback_id);
 
-  async function loadHistory() {
+  async function loadHistory(isActive: () => boolean = () => true) {
     if (!isCurrentSession(session)) return;
+    if (!latest) {
+      if (isActive()) setHistory(null);
+      return;
+    }
     setHistory({ status: "loading" });
     try {
       const entries = await listDeliverableFeedback(deliverable.deliverable_id, session.accessToken);
-      if (isCurrentSession(session)) setHistory({ status: "ready", entries });
+      if (isActive() && isCurrentSession(session)) setHistory({ status: "ready", entries });
     } catch (error) {
-      if (!isCurrentSession(session) || clearSessionIfUnauthorized(error, session)) return;
+      if (!isActive() || !isCurrentSession(session) || clearSessionIfUnauthorized(error, session)) return;
       setHistory({ status: "error", message: collaborationErrorMessage(error) });
     }
   }
 
+  useEffect(() => {
+    let active = true;
+    void loadHistory(() => active);
+    return () => {
+      active = false;
+    };
+  }, [deliverable.deliverable_id, latest?.feedback_id, latest?.resolved_at, session.accessToken]);
+
+  const entries = history?.status === "ready" ? history.entries : null;
+  const currentRevisions = entries
+    ? entries.filter(isUnresolvedRevision)
+    : latest && isUnresolvedRevision(latest) ? [latest] : [];
+  const approvals = entries
+    ? entries.filter((entry) => entry.feedback_type === "approval")
+    : latest?.feedback_type === "approval" ? [latest] : [];
+  const resolved = entries ? entries.filter((entry) => entry.resolved_at) : [];
+  const showHistory = resolved.length > 0 || history?.status === "error";
+
   return (
-    <div className="group flex flex-col gap-2 border-t border-[var(--cg-border)] pt-3">
-      {latest && (
-        <div className={historyIncludesLatest ? "group-has-[details[open]]:hidden" : undefined}>
-          <h4 className="mb-1 text-sm font-semibold">Latest feedback</h4>
-          <FeedbackEntry entry={latest} />
-        </div>
+    <div className="flex flex-col gap-2">
+      {currentRevisions.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h4 className="text-sm font-semibold leading-5 text-[var(--cg-text)]">Current revision request</h4>
+          <ul className="flex flex-col gap-2">
+            {currentRevisions.map((entry) => (
+              <li key={entry.feedback_id}>
+                <FeedbackEntry entry={entry} showStatus={false} />
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
-      <details onToggle={(event) => {
-        if (event.currentTarget.open && !history) void loadHistory();
-      }}>
-        <summary className="w-fit cursor-pointer text-sm font-medium text-[var(--cg-primary-dark)]">
-          Feedback history
-        </summary>
-        <div className="mt-2 flex flex-col items-start gap-2" aria-live="polite">
-          {history?.status === "loading" && <p className="text-sm">Loading feedback...</p>}
-          {history?.status === "error" && (
-            <>
-              <AppNotice tone="error" message={history.message} />
-              <AppButton variant="secondary" onPress={loadHistory}>Retry feedback</AppButton>
-            </>
-          )}
-          {history?.status === "ready" && (
-            history.entries.length === 0 ? (
-              <p className="text-sm">{latest ? "No additional feedback in history." : "No feedback yet."}</p>
-            ) : (
-              <ul className="flex w-full flex-col gap-3">
-                {history.entries.map((entry) => (
-                  <li key={entry.feedback_id} className="rounded-lg bg-[var(--cg-surface)] p-3">
+      {approvals.length > 0 && (
+        <ul className="flex flex-col gap-2">
+          {approvals.map((entry) => (
+            <li key={entry.feedback_id}>
+              <FeedbackEntry entry={entry} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {showHistory && (
+        <details>
+          <summary className="min-h-10 w-fit cursor-pointer py-2.5 text-sm font-medium leading-5 text-[var(--cg-primary-dark)] md:min-h-9 md:py-2">
+            Feedback history
+          </summary>
+          <div className="mt-2 flex flex-col items-start gap-2" aria-live="polite">
+            {history?.status === "error" && (
+              <>
+                <AppNotice tone="error" message={history.message} />
+                <AppButton variant="secondary" onPress={() => void loadHistory()}>Retry feedback</AppButton>
+              </>
+            )}
+            {resolved.length > 0 && (
+              <ul className="flex w-full flex-col gap-2">
+                {resolved.map((entry) => (
+                  <li key={`${entry.feedback_type}-${entry.feedback_id}`}>
                     <FeedbackEntry entry={entry} />
                   </li>
                 ))}
               </ul>
-            )
-          )}
-        </div>
-      </details>
+            )}
+          </div>
+        </details>
+      )}
     </div>
   );
 }

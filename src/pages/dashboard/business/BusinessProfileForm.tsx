@@ -12,7 +12,7 @@ import {
 import { sameSelection } from "../../../api/profileRequest";
 import { isPublicHttpUrl } from "../../../utils/profileUrl";
 import { emptyProfileImage, ProfileImageField } from "../shared/ProfileImageField";
-import { AccountField } from "../shared/workspaceSession";
+import { ReadOnlyField } from "../shared/workspaceSession";
 import { BusinessCountyField } from "./BusinessCountyField";
 
 type FieldErrors = Partial<Record<"name" | "category" | "description" | "contactEmail" | "contactPhone" |
@@ -177,9 +177,6 @@ export function BusinessProfileForm({
       <p className="text-sm text-[var(--cg-muted)]">
         Saving updates this business profile. It does not change approval status.
       </p>
-      <dl>
-        <AccountField label="Email">{email}</AccountField>
-      </dl>
       <ProfileImageField
         label="Business logo"
         name={draft.name || profile.name}
@@ -191,7 +188,10 @@ export function BusinessProfileForm({
           setAlert("");
         }}
       />
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid items-start gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <ReadOnlyField label="Email" value={email} />
+        </div>
         <AppInput
           label="Business name"
           name="businessName"
@@ -251,52 +251,53 @@ export function BusinessProfileForm({
           disabled={disabled}
         />
       </div>
-      <BusinessCountyField
-        counties={counties}
-        selected={draft.countyIds}
-        originalIds={profile.county_ids}
-        error={errors.countyIds}
-        disabled={disabled}
-        onChange={(countyIds) => patchDraft({ countyIds }, "countyIds")}
-      />
-      <fieldset
-        className="min-w-0 space-y-2"
-        disabled={disabled || hasUnsupportedOffers}
-      >
-        <legend className="text-sm font-medium text-[var(--cg-text)]">Collaboration types</legend>
-        <p className="text-sm">{hasUnsupportedOffers
-          ? "Your stored collaboration types include an unsupported option. They will be kept."
-          : "Gifted, dining, or paid. Choose any that apply."}</p>
-        <div className="rounded-xl border border-[var(--cg-border)] bg-white p-2">
-          {businessOfferTypes.map((offer) => {
-            const checked = draft.offers.includes(offer);
-            return (
-              <label
-                key={offer}
-                className={`flex min-h-10 cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm ${
-                  checked
-                    ? "bg-[var(--cg-background)] font-semibold text-[var(--cg-primary-dark)]"
-                    : "text-[var(--cg-text)] hover:bg-[var(--cg-background)]"
-                }`}
-              >
-                {businessOfferLabel(offer)}
-                <input
-                  type="checkbox"
-                  name="offerTypes"
-                  value={offer}
-                  checked={checked}
-                  onChange={() => toggleOffer(offer)}
-                  className="size-4 accent-[var(--cg-primary)]"
-                />
-              </label>
-            );
-          })}
-        </div>
-      </fieldset>
+      <div className="border-t border-[var(--cg-border)] pt-4">
+        <BusinessCountyField
+          counties={counties}
+          selected={draft.countyIds}
+          originalIds={profile.county_ids}
+          error={errors.countyIds}
+          disabled={disabled}
+          onChange={(countyIds) => patchDraft({ countyIds }, "countyIds")}
+        />
+      </div>
+      <div className="border-t border-[var(--cg-border)] pt-4">
+        <fieldset className="min-w-0 space-y-2" disabled={disabled || hasUnsupportedOffers}>
+          <legend className="text-sm font-medium text-[var(--cg-text)]">Collaboration types</legend>
+          <p className="text-sm">{hasUnsupportedOffers
+            ? "Your stored collaboration types include an unsupported option. They will be kept."
+            : "Gifted, dining, or paid. Choose any that apply."}</p>
+          <div className="rounded-xl border border-[var(--cg-border)] bg-white p-2">
+            {businessOfferTypes.map((offer) => {
+              const checked = draft.offers.includes(offer);
+              return (
+                <label
+                  key={offer}
+                  className={`flex min-h-10 cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm ${
+                    checked
+                      ? "bg-[var(--cg-background)] font-semibold text-[var(--cg-primary-dark)]"
+                      : "text-[var(--cg-text)] hover:bg-[var(--cg-background)]"
+                  }`}
+                >
+                  {businessOfferLabel(offer)}
+                  <input
+                    type="checkbox"
+                    name="offerTypes"
+                    value={offer}
+                    checked={checked}
+                    onChange={() => toggleOffer(offer)}
+                    className="size-4 accent-[var(--cg-primary)]"
+                  />
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      </div>
       {alert && (
         <p ref={alertRef} role="alert" className="text-sm text-[var(--cg-error)]">{alert}</p>
       )}
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap items-center gap-3 border-t border-[var(--cg-border)] pt-4">
         <AppButton type="submit" isDisabled={disabled || image.checking}>
           {submitting ? "Saving..." : "Save changes"}
         </AppButton>

@@ -8,6 +8,7 @@ import DirectoryPage from "./pages/directory/DirectoryPage";
 import BusinessProfilePage from "./pages/profiles/BusinessProfilePage";
 import CreatorProfilePage from "./pages/profiles/CreatorProfilePage";
 import LoginPage, { LogoutPage } from "./pages/auth/LoginPage";
+import AuthCallbackPage from "./pages/auth/AuthCallbackPage";
 import { SiteHeader } from "./pages/auth/SiteHeader";
 import SignupPage from "./pages/auth/SignupPage";
 import LandingPage from "./pages/landing/LandingPage";
@@ -26,37 +27,30 @@ import AdminDashboardPage from "./pages/admin/AdminDashboardPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import TermsPage from "./pages/legal/TermsPage";
 import PrivacyPage from "./pages/legal/PrivacyPage";
-import { dashboardPath, readSession } from "./pages/auth/session";
+import ContactPage from "./pages/contact/ContactPage";
+import { AccountGate } from "./pages/auth/AccountGate";
+import OnboardingPage from "./pages/auth/OnboardingPage";
+import { readSession, routeForSession } from "./pages/auth/session";
 
 function SiteFrame({
   className,
-  mainClassName,
   children,
 }: {
   className?: string;
-  mainClassName?: string;
   children: ReactNode;
 }) {
   return (
     <div className={["flex min-h-dvh flex-col", className].filter(Boolean).join(" ")}>
       <SiteHeader />
-      <main className={["flex flex-1 flex-col", mainClassName].filter(Boolean).join(" ")}>
-        {children}
-      </main>
+      <main className="flex min-w-0 flex-1 flex-col">{children}</main>
       <SiteFooter />
     </div>
   );
 }
 
 function PublicLayout() {
-  const { pathname } = useLocation();
-  const fullBleed = pathname === "/" || pathname === "/terms" || pathname === "/privacy";
-
   return (
-    <SiteFrame
-      className="bg-[#f8f8f0]"
-      mainClassName={fullBleed ? "landing-main" : undefined}
-    >
+    <SiteFrame className="bg-[var(--cg-public)]">
       <Outlet />
     </SiteFrame>
   );
@@ -64,10 +58,7 @@ function PublicLayout() {
 
 function DashboardShell() {
   return (
-    <SiteFrame
-      className="min-h-screen bg-[var(--cg-background)]"
-      mainClassName="landing-main"
-    >
+    <SiteFrame className="bg-[var(--cg-background)]">
       <div className="mx-auto w-full max-w-6xl px-4 py-8 md:px-8 md:py-10">
         <Outlet />
       </div>
@@ -87,7 +78,7 @@ function SearchRedirect({ to }: { to: string }) {
 function DashboardRedirect() {
   const { search, hash } = useLocation();
   const session = readSession();
-  const to = session ? dashboardPath(session.role) : "/login";
+  const to = session ? routeForSession(session) : "/login";
   return <Navigate to={withLocation(to, search, hash)} replace />;
 }
 
@@ -105,7 +96,7 @@ function HashRedirect({
   return <Navigate to={`${next}${search}`} replace />;
 }
 
-// Old /app links. Retired sections go to the live page. The rest stay under /dev.
+// Old /app links. Live sections keep their current pages. Retired sections stay under /dev in development.
 function LegacyAppRedirect() {
   const { pathname, search, hash } = useLocation();
   if (pathname === "/app/dashboard") return <DashboardRedirect />;
@@ -115,11 +106,20 @@ function LegacyAppRedirect() {
   if (pathname === "/app/opportunities") {
     return <Navigate to={withLocation("/dashboard/creator/opportunities", search, hash)} replace />;
   }
+  // import.meta.env.DEV is false in a production build, including vite preview.
+  if (!import.meta.env.DEV) {
+    return (
+      <SiteFrame className="bg-[var(--cg-public)]">
+        <NotFoundPage />
+      </SiteFrame>
+    );
+  }
   return <Navigate to={withLocation(`/dev${pathname}`, search, hash)} replace />;
 }
 
 export default function App() {
   return (
+    <AccountGate>
     <Routes>
       <Route path="dashboard/admin" element={<AdminDashboardPage />} />
       <Route path="dashboard/admin/:section" element={<AdminDashboardPage />} />
@@ -135,9 +135,12 @@ export default function App() {
         <Route path="login" element={<LoginPage />} />
         <Route path="logout" element={<LogoutPage />} />
         <Route path="signup" element={<SignupPage />} />
+        <Route path="onboarding" element={<OnboardingPage />} />
+        <Route path="auth/callback" element={<AuthCallbackPage />} />
         <Route path="terms" element={<TermsPage />} />
         <Route path="privacy" element={<PrivacyPage />} />
-        {/* Static routes such as /dashboard and /dev rank above this catch-all. */}
+        <Route path="contact" element={<ContactPage />} />
+        {/* Static routes such as /dashboard rank above this catch-all. */}
         <Route path="*" element={<NotFoundPage />} />
       </Route>
 
@@ -179,35 +182,44 @@ export default function App() {
         <Route path="dashboard/creator/account" element={<CreatorAccountPage />} />
       </Route>
 
-      <Route path="dev/dashboard/business" element={<SearchRedirect to="/dashboard/business" />} />
-      <Route path="dev/dashboard/creator" element={<SearchRedirect to="/dashboard/creator" />} />
-      <Route path="dev/dashboard/admin" element={<SearchRedirect to="/dashboard/admin" />} />
-      <Route path="dev/collaborations/creator" element={<SearchRedirect to="/dashboard/creator/deliverables" />} />
-      <Route path="dev/collaborations/business" element={<SearchRedirect to="/dashboard/business/review" />} />
-      <Route path="dev/app/dashboard" element={<DashboardRedirect />} />
-      <Route path="dev/app/campaigns" element={<SearchRedirect to="/campaigns" />} />
-      <Route path="dev/app/campaigns/:campaignId" element={<SearchRedirect to="/campaigns" />} />
-      <Route path="dev/app/opportunities" element={<SearchRedirect to="/dashboard/creator/opportunities" />} />
+      <Route path="app/dashboard" element={<DashboardRedirect />} />
+      <Route path="app/campaigns" element={<SearchRedirect to="/campaigns" />} />
+      <Route path="app/campaigns/*" element={<SearchRedirect to="/campaigns" />} />
+      <Route path="app/opportunities" element={<SearchRedirect to="/dashboard/creator/opportunities" />} />
+      {import.meta.env.DEV && (
+        <>
+          <Route path="dev/dashboard/business" element={<SearchRedirect to="/dashboard/business" />} />
+          <Route path="dev/dashboard/creator" element={<SearchRedirect to="/dashboard/creator" />} />
+          <Route path="dev/dashboard/admin" element={<SearchRedirect to="/dashboard/admin" />} />
+          <Route path="dev/collaborations/creator" element={<SearchRedirect to="/dashboard/creator/deliverables" />} />
+          <Route path="dev/collaborations/business" element={<SearchRedirect to="/dashboard/business/review" />} />
+          <Route path="dev/app/dashboard" element={<DashboardRedirect />} />
+          <Route path="dev/app/campaigns" element={<SearchRedirect to="/campaigns" />} />
+          <Route path="dev/app/campaigns/:campaignId" element={<SearchRedirect to="/campaigns" />} />
+          <Route path="dev/app/opportunities" element={<SearchRedirect to="/dashboard/creator/opportunities" />} />
 
-      <Route path="dev" element={<DevLayout />}>
-        <Route
-          index
-          element={
-            <PlaceholderPage
-              title="Development"
-              note="Temporary workspace for routing checks and the component gallery."
+          <Route path="dev" element={<DevLayout />}>
+            <Route
+              index
+              element={
+                <PlaceholderPage
+                  title="Development"
+                  note="Temporary workspace for routing checks and the component gallery."
+                />
+              }
             />
-          }
-        />
-        <Route path="components" element={<ComponentGallery />} />
-        <Route path="app/messages" element={<PlaceholderPage title="Messages" />} />
-        <Route path="app/payments" element={<PlaceholderPage title="Payments / Earnings" />} />
-        <Route path="app/profile" element={<PlaceholderPage title="Profile" />} />
-        <Route path="*" element={<PlaceholderPage title="404 — Page Not Found" />} />
-      </Route>
+            <Route path="components" element={<ComponentGallery />} />
+            <Route path="app/messages" element={<PlaceholderPage title="Messages" />} />
+            <Route path="app/payments" element={<PlaceholderPage title="Payments / Earnings" />} />
+            <Route path="app/profile" element={<PlaceholderPage title="Profile" />} />
+            <Route path="*" element={<PlaceholderPage title="404 — Page Not Found" />} />
+          </Route>
 
-      <Route path="components" element={<Navigate to="/dev/components" replace />} />
-      <Route path="app/*" element={<LegacyAppRedirect />} />
+          <Route path="components" element={<Navigate to="/dev/components" replace />} />
+          <Route path="app/*" element={<LegacyAppRedirect />} />
+        </>
+      )}
     </Routes>
+    </AccountGate>
   );
 }

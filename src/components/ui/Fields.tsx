@@ -47,10 +47,12 @@ export function AppInput({
   required,
   className = "",
   type = "text",
+  autoComplete,
   autoFocus,
   ref,
 }: FieldProps & {
   type?: HTMLInputTypeAttribute;
+  autoComplete?: string;
   autoFocus?: boolean;
   ref?: Ref<HTMLInputElement>;
 }) {
@@ -67,6 +69,7 @@ export function AppInput({
       <Input
         ref={ref}
         autoFocus={autoFocus}
+        autoComplete={autoComplete}
         className="w-full"
         placeholder={placeholder}
         value={value}

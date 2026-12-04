@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { Link } from "react-router";
 import { Modal } from "@heroui/react";
 import { X } from "lucide-react";
 import {
@@ -7,6 +8,7 @@ import {
   CampaignApiError,
   listMyApplications,
   shouldRecheckApplication,
+  type ApplicationStatus,
   type CampaignApplication,
 } from "../../api/campaigns";
 import {
@@ -21,6 +23,8 @@ import {
 import {
   expireSession, isCurrentSession, readVerifiedAccount, sameSessionIdentity, useVerifiedAccount, watchSession, type Session,
 } from "../auth/session";
+import { textLinkClass } from "../dashboard/shared/workspaceSession";
+import { useVisibleRefresh } from "../../utils/useVisibleRefresh";
 import { ApplicationStatusChip } from "./ApplicationStatus";
 
 type ApplicationLoad =
@@ -75,6 +79,7 @@ function setMutation(scope: MutationScope, campaignId: number, mutation?: Applic
 export function useCreatorApplications(session: Session | null) {
   const [result, setResult] = useState<{ session: Session; load: ApplicationLoad } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const request = useRef<AbortController | null>(null);
   const creatorId = useVerifiedAccount(session)?.creatorId ?? null;
   const mutations = useSyncExternalStore(subscribeToMutations, () =>
     mutationScope && sameSessionIdentity(mutationScope.session, session) ? mutationScope.campaigns : emptyMutations);
@@ -130,17 +135,34 @@ export function useCreatorApplications(session: Session | null) {
 
   useEffect(() => {
     if (!session) {
+      request.current?.abort();
+      request.current = null;
       setResult(null);
       return;
     }
+    request.current?.abort();
     const controller = new AbortController();
+    request.current = controller;
     reload(controller.signal).catch((error: unknown) => {
       if (controller.signal.aborted || !isCurrentSession(session)) return;
       const message = error instanceof CampaignApiError ? error.message : "Couldn't load your applications.";
       setResult({ session, load: { status: "error", message } });
+    }).finally(() => {
+      if (request.current === controller) request.current = null;
     });
     return () => controller.abort();
   }, [session, reload, attempt]);
+
+  useVisibleRefresh((signal) => {
+    const paused = [...mutations.values()].some((mutation) =>
+      mutation.phase === "submitting" || mutation.phase === "checking");
+    if (!session || paused || (request.current && !request.current.signal.aborted)) return;
+    const controller = new AbortController();
+    request.current = controller;
+    return reload(AbortSignal.any([signal, controller.signal])).finally(() => {
+      if (request.current === controller) request.current = null;
+    });
+  }, session != null);
 
   return {
     load, mutations, reload,
@@ -333,32 +355,81 @@ export function CreatorApplicationAction({
   );
 }
 
-export function CreatorApplicationHistory({ items, visibleCampaignIds, limit }: {
-  items: CampaignApplication[];
-  visibleCampaignIds: number[];
-  limit?: number;
-}) {
-  const remaining = items.filter((item) => !visibleCampaignIds.includes(item.campaign_id)).slice(0, limit);
-  if (limit !== undefined && remaining.length === 0) return null;
+export const applicationTabs = [
+  { id: "pending", label: "Pending", empty: "No pending applications.", attention: true },
+  { id: "accepted", label: "Accepted", empty: "No accepted applications.", attention: false },
+  { id: "rejected", label: "Rejected", empty: "No rejected applications.", attention: false },
+  { id: "withdrawn", label: "Withdrawn", empty: "No withdrawn applications.", attention: false },
+] as const satisfies readonly { id: ApplicationStatus; label: string; empty: string; attention: boolean }[];
+
+function applicationsByStatus(items: CampaignApplication[], statuses: readonly ApplicationStatus[]) {
+  return statuses.flatMap((status) => items.filter((item) => item.status === status));
+}
+
+function ApplicationRow({ item }: { item: CampaignApplication }) {
+  return (
+    <>
+      <span className="min-w-0 flex-1 wrap-anywhere font-medium text-[var(--cg-text)]">
+        {item.campaign?.name || `Campaign ${item.campaign_id}`}
+      </span>
+      <span className="shrink-0">
+        <ApplicationStatusChip status={item.status} showContext />
+      </span>
+    </>
+  );
+}
+
+function ApplicationCards({ items, dense = false }: { items: CampaignApplication[]; dense?: boolean }) {
+  if (dense) {
+    return (
+      <ul className="divide-y divide-[var(--cg-border)] overflow-hidden rounded-2xl border border-[var(--cg-border)] bg-white">
+        {items.map((item) => (
+          <li key={item.application_id} className="flex items-start gap-3 px-4 py-3">
+            <ApplicationRow item={item} />
+          </li>
+        ))}
+      </ul>
+    );
+  }
 
   return (
-    <section aria-label="My applications" className="space-y-3">
-      <h2 className="text-xl font-semibold text-[var(--cg-primary-dark)]">My applications</h2>
-      {items.length === 0 ? <DashboardEmptyState message="You haven't applied to any campaigns yet." /> : (
-        <>
-          {remaining.length === 0 && <p className="text-sm text-[var(--cg-muted)]">Your applications are shown on the campaigns above.</p>}
-          {remaining.length > 0 && (
-            <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {remaining.map((item) => (
-                <li key={item.application_id} className="flex min-w-0 flex-col items-start justify-between gap-3 rounded-xl border border-[var(--cg-border)] bg-white p-4">
-                  <strong className="max-w-full wrap-anywhere">{item.campaign?.name || `Campaign ${item.campaign_id}`}</strong>
-                  <ApplicationStatusChip status={item.status} showContext />
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
-    </section>
+    <ul className="grid gap-3 md:grid-cols-2">
+      {items.map((item) => (
+        <li key={item.application_id} className="flex min-w-0 items-start gap-3 rounded-2xl border border-[var(--cg-border)] bg-white p-4">
+          <ApplicationRow item={item} />
+        </li>
+      ))}
+    </ul>
   );
+}
+
+export function CreatorApplicationHistory({ items, focus, limit, moreHref }: {
+  items: CampaignApplication[];
+  focus?: readonly ApplicationStatus[];
+  limit?: number;
+  moreHref?: string;
+}) {
+  if (items.length === 0) {
+    return <DashboardEmptyState message="You haven't applied to any campaigns yet." />;
+  }
+
+  if (limit != null) {
+    const shown = applicationsByStatus(items, focus ?? applicationTabs.map((tab) => tab.id)).slice(0, limit);
+    if (shown.length === 0) {
+      return <p className="text-sm text-[var(--cg-muted)]">No pending or accepted applications.</p>;
+    }
+    const remaining = items.length - shown.length;
+    return (
+      <div className="space-y-3">
+        <ApplicationCards items={shown} dense />
+        {remaining > 0 && (
+          moreHref
+            ? <Link to={moreHref} className={textLinkClass}>{remaining} more</Link>
+            : <p className="text-sm text-[var(--cg-muted)]">{remaining} more</p>
+        )}
+      </div>
+    );
+  }
+
+  return <ApplicationCards items={items} />;
 }

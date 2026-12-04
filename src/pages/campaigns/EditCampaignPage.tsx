@@ -75,6 +75,7 @@ function roleNotice(role: Session["role"]) {
     return "Creator accounts cannot edit campaigns. Use a business account that owns this campaign.";
   }
   if (role === "admin") return "Administrator accounts cannot edit campaigns.";
+  if (role == null) return "Finish setting up your account before editing campaigns.";
   return "This account cannot edit campaigns.";
 }
 
@@ -390,8 +391,7 @@ export default function EditCampaignPage() {
   );
 
   return (
-    <div className="-mx-12 -mt-12 flex-1 bg-[#f8f8f0] max-[700px]:-mx-5 max-[700px]:-mt-8">
-      <div className="mx-auto w-full min-w-0 max-w-3xl px-4 py-10 text-[var(--cg-text)] md:px-8 md:py-14">
+    <div className="mx-auto w-full min-w-0 max-w-3xl flex-1 px-4 py-10 text-[var(--cg-text)] md:px-8 md:py-14">
         <Link
           to={campaignsTo}
           className="text-sm font-semibold text-[var(--cg-primary-dark)] no-underline"
@@ -399,7 +399,7 @@ export default function EditCampaignPage() {
           My Campaigns
         </Link>
         <div className="mt-4 max-w-2xl">
-          <h1 className="font-bold tracking-tight text-[var(--cg-primary-dark)]">
+          <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">
             {ready?.campaign.status === "draft" ? "Edit draft" : "Edit campaign"}
           </h1>
           <p className="mt-3 text-base">
@@ -520,7 +520,6 @@ export default function EditCampaignPage() {
             </div>
           </>
         )}
-      </div>
     </div>
   );
 }

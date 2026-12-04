@@ -12,7 +12,6 @@ import {
   AppButton,
   AppNotice,
   CountyList,
-  EmptyState,
   LoadingSkeleton,
   ProfileDetails,
   ProfileHeader,
@@ -30,6 +29,7 @@ import {
   useProfileCounties,
   type ProfileLoadStatus,
 } from "./ProfileChrome";
+import { ProfileAdminControls } from "./ProfileAdminControls";
 
 function offerLabel(value: string) {
   return value
@@ -43,51 +43,38 @@ function offerLabel(value: string) {
 function BusinessProfile({
   business,
   counties,
+  routeId,
 }: {
   business: Business;
   counties: County[];
+  routeId: number;
 }) {
   const name = business.name.trim() || "Unnamed business";
   const category = business.category?.trim() || "";
   const description = business.description?.trim() || "";
   const countyNames = countyNamesForIds(business.county_ids, counties);
-  const countyMissing = (business.county_ids ?? []).length > 0
-    ? "County names are unavailable."
-    : "No counties listed.";
   const offers = (business.offer_types ?? [])
     .map((offer, index) => ({ label: offerLabel(offer), index }))
     .filter((offer) => offer.label);
 
   return (
     <>
-      <ProfileHeader
-        eyebrow="Business"
-        name={name}
-        imageUrl={business.logo_url || undefined}
-        summary={category}
-        emptySummary="No category listed."
-      >
-        <div className="mt-4">
-          <div className="mb-2 text-sm text-[var(--cg-muted)]">Counties</div>
-          <CountyList names={countyNames} missingLabel={countyMissing} />
-        </div>
-      </ProfileHeader>
-
-      <div className="grid gap-4 lg:grid-cols-5">
-        <div className="lg:col-span-3">
-          <ProfileDetails
-            title="About"
-            text={description}
-            emptyLabel="No description yet."
-          />
-        </div>
-        <div className="lg:col-span-2">
-          <ProfileDetails
-            title="Collaboration types"
-            emptyLabel={offers.length === 0 ? "No collaboration types listed." : undefined}
-          >
-            {offers.length > 0 ? (
-              <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+      <div className="space-y-3">
+        <ProfileHeader
+          eyebrow="Business"
+          name={name}
+          imageUrl={business.logo_url || undefined}
+          summary={category}
+        >
+          {countyNames.length > 0 ? (
+            <div className="mt-3">
+              <CountyList names={countyNames} />
+            </div>
+          ) : null}
+          {offers.length > 0 ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="text-sm text-[var(--cg-muted)]">Collaborations</span>
+              <ul aria-label="Collaboration types" className="m-0 flex list-none flex-wrap gap-2 p-0">
                 {offers.map((offer) => (
                   <li
                     key={`${offer.label}-${offer.index}`}
@@ -97,10 +84,20 @@ function BusinessProfile({
                   </li>
                 ))}
               </ul>
-            ) : null}
-          </ProfileDetails>
-        </div>
+            </div>
+          ) : null}
+        </ProfileHeader>
+        {business.business_id === routeId ? (
+          <ProfileAdminControls
+            key={`business-${business.business_id}`}
+            accountType="business"
+            accountId={business.business_id}
+            accountName={name}
+          />
+        ) : null}
       </div>
+
+      {description ? <ProfileDetails title="About" text={description} /> : null}
     </>
   );
 }
@@ -132,12 +129,12 @@ function BusinessProfileOpportunities({ businessId, business, counties }: {
           {matchesProfile && <AppButton variant="secondary" onPress={retry}>Try again</AppButton>}
         </div>
       ) : load.status === "loading" ? (
-        <div className="grid gap-4 md:grid-cols-2" aria-busy="true" aria-label="Loading open opportunities">
+        <div className="grid gap-3 md:grid-cols-2" aria-busy="true" aria-label="Loading open opportunities">
           <LoadingSkeleton />
           <div className="hidden md:block"><LoadingSkeleton /></div>
         </div>
       ) : campaigns.length === 0 ? (
-        <EmptyState title="No open opportunities" description="This business has no open campaigns right now." />
+        <p className="m-0 text-sm text-[var(--cg-muted)]">No open campaigns right now.</p>
       ) : (
         <>
           {creator && <CreatorApplicationFeedback applications={applications} />}
@@ -237,7 +234,7 @@ export default function BusinessProfilePage() {
       )}
       {status === "ready" && business && routeId ? (
         <>
-          <BusinessProfile business={business} counties={counties} />
+          <BusinessProfile business={business} counties={counties} routeId={routeId} />
           <BusinessProfileOpportunities
             key={routeId}
             businessId={routeId}

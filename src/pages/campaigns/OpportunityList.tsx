@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Session } from "../../api/auth";
 import { getOpenCampaignsGeneration, listOpenCampaigns, watchOpenCampaigns, type Campaign } from "../../api/campaigns";
-import { loadBusinesses, loadCounties, profilePath, type Business, type County } from "../../api/directory";
+import { loadBusinesses, loadCounties, profilePath, readCounties, type Business, type County } from "../../api/directory";
 import { OpportunityCard, type OpportunityCardProps } from "../../components";
 import { profileImageUrl } from "../../api/profileRequest";
 import { countyLabel, dateLabel, requirementsLabel } from "../dashboard/shared/campaignLabels";
@@ -15,11 +15,14 @@ type OpportunityLoad =
   | CampaignLoadError
   | { status: "ready"; campaigns: Campaign[]; businesses: Business[]; counties: County[] };
 
+type CountyStatus = "loading" | "ready" | "error";
+
 export function useOpportunities(active: boolean, { includeDirectory = true } = {}) {
   const generation = useSyncExternalStore(watchOpenCampaigns, getOpenCampaignsGeneration);
   const [result, setResult] = useState<{ generation: number; load: CampaignResult } | null>(null);
   const [businesses, setBusinesses] = useState<Business[]>([]);
-  const [counties, setCounties] = useState<County[]>([]);
+  const [counties, setCounties] = useState<County[]>(() => readCounties()?.value ?? []);
+  const [countyStatus, setCountyStatus] = useState<CountyStatus>(() => (readCounties() ? "ready" : "loading"));
   const [attempt, setAttempt] = useState(0);
   const displayedLoad = useRef<CampaignResult | null>(null);
   const currentLoad = result?.generation === generation ? result.load : null;
@@ -48,11 +51,21 @@ export function useOpportunities(active: boolean, { includeDirectory = true } = 
   }, [active, attempt, generation]);
 
   // Business names and counties can arrive later without holding up current campaigns.
+  // A county filter has to tell a lookup that is still running from one that failed.
   useEffect(() => {
     if (!active || !includeDirectory) return;
     let current = true;
     loadBusinesses().catch(() => []).then((items) => { if (current) setBusinesses(items); });
-    loadCounties().catch(() => []).then((items) => { if (current) setCounties(items); });
+    loadCounties(attempt > 0)
+      .then((items) => {
+        if (!current) return;
+        setCounties(items);
+        setCountyStatus("ready");
+      })
+      .catch(() => {
+        if (!current) return;
+        setCountyStatus((status) => (status === "ready" ? "ready" : "error"));
+      });
     return () => { current = false; };
   }, [active, includeDirectory, attempt]);
 
@@ -63,6 +76,7 @@ export function useOpportunities(active: boolean, { includeDirectory = true } = 
 
   return {
     load,
+    countyStatus: includeDirectory ? countyStatus : "ready" as const,
     retry: () => {
       setResult(null);
       setAttempt((value) => value + 1);
@@ -70,7 +84,9 @@ export function useOpportunities(active: boolean, { includeDirectory = true } = 
   };
 }
 
-export function OpportunityList({ campaigns, businesses, counties, session, applications, profileLink, publicList = false }: {
+export function OpportunityList({
+  campaigns, businesses, counties, session, applications, profileLink, publicList = false, discoverFrom,
+}: {
   campaigns: Campaign[];
   businesses: Pick<Business, "business_id" | "name" | "logo_url">[];
   counties: County[];
@@ -78,13 +94,14 @@ export function OpportunityList({ campaigns, businesses, counties, session, appl
   applications: ReturnType<typeof useCreatorApplications>;
   profileLink?: OpportunityCardProps["businessLink"];
   publicList?: boolean;
+  discoverFrom?: string;
 }) {
   const businessById = new Map(businesses.map((business) => [business.business_id, business]));
   const applicationByCampaign = new Map(applications.load.status === "ready"
     ? applications.load.items.map((item) => [item.campaign_id, item]) : []);
 
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid gap-3 md:grid-cols-2">
       {campaigns.map((campaign) => {
         const business = businessById.get(campaign.business_id);
         const details = {
@@ -100,7 +117,10 @@ export function OpportunityList({ campaigns, businesses, counties, session, appl
           <OpportunityCard
             key={campaign.campaign_id}
             {...details}
-            businessLink={profileLink ?? { to: profilePath({ id: `business-${campaign.business_id}` }) }}
+            businessLink={profileLink ?? {
+              to: profilePath({ id: `business-${campaign.business_id}` }),
+              state: discoverFrom ? { discoverFrom } : undefined,
+            }}
             description={campaign.description?.trim() || "No description was provided."}
             heading={publicList ? "h2" : "h3"}
             requirements={publicList ? details.requirements : undefined}

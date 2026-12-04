@@ -5,6 +5,7 @@ import type { AccountProfile } from "../../../api/auth";
 import {
   dashboardPath,
   isCurrentSession,
+  onboardingPath,
   readSession,
   readSessionExpired,
   sameSessionIdentity,
@@ -19,11 +20,24 @@ export const titleClass =
 export const linkClass =
   "inline-flex min-h-9 items-center justify-center rounded-xl bg-[var(--cg-primary)] px-4 text-sm font-semibold text-white no-underline hover:bg-[var(--cg-primary-dark)]";
 export const textLinkClass =
-  "text-sm font-semibold text-[var(--cg-primary-dark)] no-underline";
+  "cg-focus rounded-sm text-sm font-semibold text-[var(--cg-primary-dark)] no-underline hover:underline";
+export const sectionTitleClass = "text-xl font-semibold text-[var(--cg-primary-dark)]";
+
+export function ReadOnlyField({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-sm font-medium text-[var(--cg-text)]">{label}</span>
+      <p className="flex min-h-10 items-center wrap-anywhere rounded-xl border border-[var(--cg-border)] bg-[var(--cg-background)] px-3 py-2 text-sm leading-6 text-[var(--cg-text)]">
+        {value}
+      </p>
+    </div>
+  );
+}
 
 export function signedInAs(role: Session["role"]) {
   if (role === "admin") return "an administrator";
-  return `a ${role}`;
+  if (role === "business" || role === "creator") return `a ${role}`;
+  return "an incomplete";
 }
 
 export function useWorkspaceSession() {
@@ -129,6 +143,16 @@ export function WorkspaceAccess({
         <h1 className={titleClass}>{title}</h1>
         <AppNotice tone="info" message={signedOut} />
         <Link to="/login" state={{ from }} className={linkClass}>Log in</Link>
+      </div>
+    );
+  }
+
+  if (session.needsOnboarding) {
+    return (
+      <div className="flex flex-col gap-4">
+        <h1 className={titleClass}>{title}</h1>
+        <AppNotice tone="info" message="Finish setting up your account before opening this page." />
+        <Link to={onboardingPath} className={linkClass}>Finish setup</Link>
       </div>
     );
   }

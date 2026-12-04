@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { Check } from "lucide-react";
 
-// Retained for the upcoming backend agreement field.
+// Sent as legal_version after the agreement checkbox is checked.
 export const legalAgreementVersion = "2026-11-23";
 
 export const legalConsentRequiredMessage = "Please agree to continue";
@@ -27,8 +27,8 @@ export function LegalConsent({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="flex items-start gap-2">
-        <div className="relative mt-0.5 size-4 shrink-0">
+      <div className="flex items-start gap-3">
+        <div className="relative mt-0.5 size-5 shrink-0">
           <input
             id={id}
             name="legalConsent"
@@ -42,9 +42,9 @@ export function LegalConsent({
             onChange={(event) => onChange(event.target.checked)}
             className="cg-focus peer block size-full appearance-none rounded-sm border border-[var(--cg-muted)] bg-white checked:border-[var(--cg-primary)] checked:bg-[var(--cg-primary)] aria-invalid:border-[var(--cg-error)] disabled:opacity-60 forced-colors:appearance-auto"
           />
-          <Check size={12} aria-hidden="true" className="pointer-events-none absolute inset-0 m-auto hidden text-white peer-checked:block forced-colors:peer-checked:hidden" />
+          <Check size={14} aria-hidden="true" className="pointer-events-none absolute inset-0 m-auto hidden text-white peer-checked:block forced-colors:peer-checked:hidden" />
         </div>
-        <label htmlFor={id} className="text-sm text-[var(--cg-text)]">
+        <label htmlFor={id} className="text-sm leading-5 text-[var(--cg-text)]">
           I agree to the{" "}
           <Link to="/terms" target="_blank" rel="noopener noreferrer" className={linkClass}>
             Terms of Use

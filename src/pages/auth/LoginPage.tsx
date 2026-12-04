@@ -4,10 +4,12 @@ import { Eye, EyeOff } from "lucide-react";
 import { InputGroup, Label, TextField } from "@heroui/react";
 import { AppButton, AppInput, AppNotice } from "../../components";
 import { AuthError, login } from "../../api/auth";
+import { AuthFrame, authCardClass, authHeadingClass, authLeadClass } from "./AuthFrame";
+import { GoogleSignInButton } from "./GoogleSignInButton";
 import {
   clearSession,
-  pathAfterLogin,
   readSessionExpired,
+  routeAfterLogin,
   takeSessionExpired,
   watchSession,
   writeSession,
@@ -65,7 +67,7 @@ export default function LoginPage() {
       const requested = location.state && typeof location.state === "object" && "from" in location.state
         ? location.state.from
         : null;
-      navigate(pathAfterLogin(requested, session.role), { replace: true });
+      navigate(routeAfterLogin(session, requested), { replace: true });
     } catch (error) {
       const fallback = "Login failed. Please try again.";
       setMessage(error instanceof AuthError || error instanceof Error ? error.message || fallback : fallback);
@@ -74,115 +76,105 @@ export default function LoginPage() {
     }
   }
 
-  // Cancel the default page padding so this screen can use the landing page background.
   return (
-    <div className="-mx-12 -mt-12 flex-1 bg-[#f8f8f0] max-[700px]:-mx-5 max-[700px]:-mt-8">
-      <div className="mx-auto grid w-full max-w-6xl items-center gap-8 px-4 py-10 md:grid-cols-2 md:gap-12 md:px-8 md:py-14">
-        <div className="hidden overflow-hidden rounded-2xl md:block">
-          <img
-            src="/images/cafe-collab.jpg"
-            alt="People meeting over coffee and a laptop in a cafe"
-            className="aspect-[4/5] w-full object-cover"
-          />
-        </div>
+    <AuthFrame>
+      <form onSubmit={onSubmit} className={authCardClass}>
+        <h1 className={authHeadingClass}>Welcome back</h1>
+        <p className={authLeadClass}>Log in to continue with CollabGarden.</p>
 
-        <form
-          onSubmit={onSubmit}
-          className="rounded-2xl border border-[var(--cg-border)] bg-white p-6 shadow-sm md:p-8"
-        >
-          <h1 className="font-bold tracking-tight text-[var(--cg-primary-dark)]">
-            Welcome back
-          </h1>
-          <p className="mt-2 text-sm">Log in to continue with CollabGarden.</p>
-
-          {expiredNotice && (
-            <div className="mt-4">
-              <AppNotice
-                tone="info"
-                message="Your session expired. Log in to continue."
-                onClose={() => {
-                  closedNotice.current = true;
-                  takeSessionExpired();
-                  setExpiredNotice(false);
-                }}
-              />
-            </div>
-          )}
-
-          <div className="mt-6 flex flex-col gap-4">
-            <AppInput
-              label="Email"
-              name="email"
-              type="email"
-              placeholder="name@example.com"
-              value={email}
-              onChange={setEmail}
-              required
-              disabled={submitting}
+        {expiredNotice && (
+          <div className="mt-4">
+            <AppNotice
+              tone="info"
+              message="Your session expired. Log in to continue."
+              onClose={() => {
+                closedNotice.current = true;
+                takeSessionExpired();
+                setExpiredNotice(false);
+              }}
             />
+          </div>
+        )}
 
-            <TextField
-              name="password"
-              type={showPassword ? "text" : "password"}
-              isRequired
-              isDisabled={submitting}
-              className="flex w-full flex-col gap-1.5"
-            >
-              <Label className="text-sm font-medium text-[var(--cg-text)]">
-                Password
-              </Label>
-              <InputGroup fullWidth>
-                <InputGroup.Input
-                  type={showPassword ? "text" : "password"}
-                  placeholder="Enter your password"
-                  value={password}
-                  autoComplete="current-password"
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-                <InputGroup.Suffix>
+        <div className="mt-6 flex flex-col gap-4">
+          <AppInput
+            label="Email"
+            name="email"
+            type="email"
+            placeholder="name@example.com"
+            value={email}
+            onChange={setEmail}
+            required
+            disabled={submitting}
+          />
+
+          <TextField
+            name="password"
+            type={showPassword ? "text" : "password"}
+            isRequired
+            isDisabled={submitting}
+            className="flex w-full flex-col gap-1.5"
+          >
+            <Label className="text-sm font-medium text-[var(--cg-text)]">
+              Password
+            </Label>
+            <InputGroup fullWidth>
+              <InputGroup.Input
+                type={showPassword ? "text" : "password"}
+                placeholder="Enter your password"
+                value={password}
+                autoComplete="current-password"
+                onChange={(event) => setPassword(event.target.value)}
+              />
+              <InputGroup.Suffix>
+                <span className="relative inline-flex size-[18px] shrink-0">
                   <button
                     type="button"
-                    className="inline-flex items-center text-[var(--cg-muted)]"
+                    className="absolute top-1/2 left-1/2 z-10 inline-flex size-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-md text-[var(--cg-muted)] outline-none focus:[&>span]:outline-2 focus:[&>span]:outline-offset-2 focus:[&>span]:outline-solid focus:[&>span]:outline-[var(--cg-primary-dark)]"
                     aria-label={showPassword ? "Hide password" : "Show password"}
                     aria-pressed={showPassword}
                     onClick={() => setShowPassword((current) => !current)}
                   >
-                    {showPassword ? (
-                      <EyeOff size={18} aria-hidden="true" />
-                    ) : (
-                      <Eye size={18} aria-hidden="true" />
-                    )}
+                    <span className="inline-flex size-[18px] items-center justify-center rounded-md">
+                      {showPassword ? (
+                        <EyeOff size={18} aria-hidden="true" />
+                      ) : (
+                        <Eye size={18} aria-hidden="true" />
+                      )}
+                    </span>
                   </button>
-                </InputGroup.Suffix>
-              </InputGroup>
-            </TextField>
+                </span>
+              </InputGroup.Suffix>
+            </InputGroup>
+          </TextField>
+        </div>
+
+        {message && (
+          <div className="mt-4">
+            <AppNotice
+              tone="error"
+              message={message}
+              onClose={() => setMessage("")}
+            />
           </div>
+        )}
 
-          {message && (
-            <div className="mt-4">
-              <AppNotice
-                tone="error"
-                message={message}
-                onClose={() => setMessage("")}
-              />
-            </div>
-          )}
+        <AppButton type="submit" className="mt-6 w-full" isDisabled={submitting}>
+          {submitting ? "Logging in..." : "Log In"}
+        </AppButton>
 
-          <AppButton type="submit" className="mt-6 w-full" isDisabled={submitting}>
-            {submitting ? "Logging in..." : "Log In"}
-          </AppButton>
+        <GoogleSignInButton returnTo="/login" isDisabled={submitting} />
 
-          <p className="mt-4 text-center text-sm">
-            Need an account?{" "}
-            <Link
-              to="/signup"
-              className="font-semibold text-[var(--cg-primary-dark)] no-underline"
-            >
-              Sign up
-            </Link>
-          </p>
-        </form>
-      </div>
-    </div>
+        <p className="mt-4 text-center text-sm">
+          Need an account?{" "}
+          <Link
+            to="/signup"
+            className="cg-focus font-semibold text-[var(--cg-primary-dark)] no-underline"
+          >
+            Sign up
+          </Link>
+        </p>
+      </form>
+    </AuthFrame>
   );
 }

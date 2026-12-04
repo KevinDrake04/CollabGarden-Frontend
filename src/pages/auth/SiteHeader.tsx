@@ -6,7 +6,7 @@ import {
   selectedBusinessId,
   businessSearch,
 } from "../dashboard/shared/selectedBusiness";
-import { refreshSession, useLiveSession, useVerifiedAccount, type Session } from "./session";
+import { isRoleProtectedPath, onboardingPath, refreshSession, useLiveSession, useVerifiedAccount, type Session } from "./session";
 import { useOwnProfile, useWorkspaceProfile } from "./workspaceProfile";
 import { RoleSelectModal } from "./RoleSelectModal";
 
@@ -18,14 +18,19 @@ function onBusinessCampaigns(location: PageLocation) {
     || /^\/campaigns\/\d+\/edit$/.test(location.pathname);
 }
 
+function discoverType(search: string) {
+  return new URLSearchParams(search).get("type");
+}
+
 function onCreatorDirectory(location: PageLocation) {
   return location.pathname.startsWith("/creators/")
-    || (location.pathname === "/discover" && new URLSearchParams(location.search).get("type") === "creator");
+    || (location.pathname === "/discover" && discoverType(location.search) === "creator");
 }
 
 function onBusinessDirectory(location: PageLocation) {
+  const type = discoverType(location.search);
   return location.pathname.startsWith("/businesses/")
-    || (location.pathname === "/discover" && new URLSearchParams(location.search).get("type") !== "creator");
+    || (location.pathname === "/discover" && type !== "creator" && type !== "campaign");
 }
 
 const signedOutLinks: NavItem[] = [
@@ -35,6 +40,13 @@ const signedOutLinks: NavItem[] = [
 ];
 
 function workspaceLinks(session: Session, businessId: number | null): NavItem[] {
+  if (session.needsOnboarding) {
+    return [
+      { label: "Finish setup", to: onboardingPath, end: true },
+      ...signedOutLinks,
+    ];
+  }
+
   if (session.role === "business") {
     const query = businessSearch(businessId);
     return [
@@ -50,7 +62,6 @@ function workspaceLinks(session: Session, businessId: number | null): NavItem[] 
         isCurrent: onCreatorDirectory,
       },
       { label: "Collaborations", to: `/dashboard/business/review${query}`, end: true },
-      { label: "Account", to: `/dashboard/business/account${query}`, end: true },
     ];
   }
 
@@ -64,7 +75,6 @@ function workspaceLinks(session: Session, businessId: number | null): NavItem[] 
         isCurrent: onBusinessDirectory,
       },
       { label: "My Deliverables", to: "/dashboard/creator/deliverables", end: true },
-      { label: "Account", to: "/dashboard/creator/account", end: true },
     ];
   }
 
@@ -74,6 +84,7 @@ function workspaceLinks(session: Session, businessId: number | null): NavItem[] 
     { label: "Accounts", to: "/dashboard/admin/accounts", end: true },
     { label: "Waitlist", to: "/dashboard/admin/founding-members", end: true },
     { label: "Campaigns", to: "/dashboard/admin/campaigns", end: true },
+    { label: "Messages", to: "/dashboard/admin/messages", end: true },
   ];
 }
 
@@ -92,8 +103,7 @@ export function SiteHeader() {
   const accountPath = session?.role === "business" ? `/dashboard/business/account${businessSearch(businessId)}`
     : session?.role === "creator" ? "/dashboard/creator/account" : undefined;
   const [roleModalOpen, setRoleModalOpen] = useState(false);
-  const pageVerifiesAccount = pathname.startsWith("/dashboard/")
-    || pathname === "/campaigns/new" || /^\/campaigns\/\d+\/edit$/.test(pathname);
+  const pageVerifiesAccount = isRoleProtectedPath(pathname) || pathname === onboardingPath;
 
   useEffect(() => {
     if (pageVerifiesAccount) return;

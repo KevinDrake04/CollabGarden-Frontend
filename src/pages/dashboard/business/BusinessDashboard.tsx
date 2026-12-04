@@ -34,8 +34,10 @@ import { useBusinessCampaigns } from "./useBusinessCampaigns";
 import { DeliverableOverview } from "../shared/DeliverableOverview";
 import { countyLabel, dateLabel, requirementsLabel, statusLabel } from "../shared/campaignLabels";
 import { businessSearch, BusinessSwitcher, useBusinessNames, useSelectedBusiness } from "../shared/selectedBusiness";
+import { useVisibleRefresh } from "../../../utils/useVisibleRefresh";
 import {
   AccountCheck,
+  sectionTitleClass,
   titleClass,
   textLinkClass,
   useWorkspaceSession,
@@ -46,6 +48,13 @@ type DeliverableLoad =
   | { status: "idle" | "loading" }
   | { status: "error"; message: string }
   | { status: "ready"; session: Session; businessId: number; access: CampaignAccess[] };
+
+function previewCampaigns(campaigns: Campaign[]) {
+  const open = campaigns.filter((campaign) => campaign.status === "open");
+  const drafts = campaigns.filter((campaign) => campaign.status === "draft");
+  const ongoing = [...open, ...drafts];
+  return (ongoing.length > 0 ? ongoing : campaigns.filter((campaign) => campaign.status === "closed")).slice(0, 3);
+}
 
 function closeFailure(error: unknown) {
   if (error instanceof CampaignApiError) {
@@ -65,12 +74,14 @@ export function CampaignGrid({
   session,
   selectedBusinessId,
   onClosed,
+  preview = false,
 }: {
   campaigns: Campaign[];
   counties: County[];
   session: Session;
   selectedBusinessId: number | null;
   onClosed: (campaign: Campaign) => void;
+  preview?: boolean;
 }) {
   const navigate = useNavigate();
   const [pendingClose, setPendingClose] = useState<Campaign | null>(null);
@@ -133,60 +144,67 @@ export function CampaignGrid({
     }
   }
 
+  const rows = Array.from({ length: Math.ceil(campaigns.length / 2) }, (_, index) => (
+    campaigns.slice(index * 2, index * 2 + 2)
+  ));
+
   return (
     <>
-      <div className="grid gap-4 md:grid-cols-2">
-        {campaigns.map((campaign) => {
-          const draft = campaign.status === "draft";
-          const open = campaign.status === "open";
-          return (
-            <CampaignCard
-              key={campaign.campaign_id}
-              title={campaign.name}
-              description={campaign.description?.trim() || "No description was provided."}
-              status={statusLabel(campaign.status)}
-              location={countyLabel(campaign.county_ids, counties)}
-              date={dateLabel(campaign)}
-              offer={campaign.offer_type}
-              note={requirementsLabel(campaign.deliverable_requirements)}
-            >
-              {(draft || open) && (
-                <div className="flex flex-wrap gap-2">
-                  <AppButton
-                    variant="secondary"
-                    className="self-start"
-                    onPress={() => navigate(`/campaigns/${campaign.campaign_id}/edit`)}
-                  >
-                    <Pencil aria-hidden="true" className="size-4!" />
-                    {draft ? "Edit draft" : "Edit campaign"}
-                  </AppButton>
-                  {open && (
-                    <AppButton
-                      variant="neutral"
-                      className="self-start"
-                      isDisabled={closing}
-                      onPress={() => {
-                        setCloseError("");
-                        lastCloseTarget.current = campaign;
-                        setPendingClose(campaign);
-                      }}
-                    >
-                      <CircleX aria-hidden="true" className="size-4!" />
-                      Close campaign
-                    </AppButton>
+      <div className="cg-campaign-rows">
+        {rows.map((row) => (
+          <div key={row.map((campaign) => campaign.campaign_id).join("-")} className="cg-campaign-pair">
+            {row.map((campaign) => {
+              const draft = campaign.status === "draft";
+              const open = campaign.status === "open";
+              return (
+                <CampaignCard
+                  key={campaign.campaign_id}
+                  aligned
+                  title={campaign.name}
+                  description={campaign.description?.trim() || "No description was provided."}
+                  status={statusLabel(campaign.status)}
+                  location={countyLabel(campaign.county_ids, counties)}
+                  date={dateLabel(campaign)}
+                  offer={campaign.offer_type}
+                  note={requirementsLabel(campaign.deliverable_requirements)}
+                  actions={(draft || open) && (
+                    <>
+                      <AppButton
+                        variant="secondary"
+                        onPress={() => navigate(`/campaigns/${campaign.campaign_id}/edit`)}
+                      >
+                        <Pencil aria-hidden="true" className="size-4!" />
+                        {draft ? "Edit draft" : "Edit campaign"}
+                      </AppButton>
+                      {open && (
+                        <AppButton
+                          variant="neutral"
+                          isDisabled={closing}
+                          onPress={() => {
+                            setCloseError("");
+                            lastCloseTarget.current = campaign;
+                            setPendingClose(campaign);
+                          }}
+                        >
+                          <CircleX aria-hidden="true" className="size-4!" />
+                          Close campaign
+                        </AppButton>
+                      )}
+                    </>
                   )}
-                </div>
-              )}
-              {!draft && (
-                <CampaignApplications
-                  key={`${session.userId}:${session.accessToken}`}
-                  campaignId={campaign.campaign_id}
-                  session={session}
-                />
-              )}
-            </CampaignCard>
-          );
-        })}
+                >
+                  {!draft && !preview && (
+                    <CampaignApplications
+                      key={`${session.userId}:${session.accessToken}`}
+                      campaignId={campaign.campaign_id}
+                      session={session}
+                    />
+                  )}
+                </CampaignCard>
+              );
+            })}
+          </div>
+        ))}
       </div>
       <ConfirmDialog
         open={pendingClose != null}
@@ -226,10 +244,12 @@ export default function BusinessDashboard() {
     applyConfirmedClose,
   } = useBusinessCampaigns(ready ? session : null);
   const [counties, setCounties] = useState<County[]>([]);
-  const ownBusiness = useOwnProfile(ready ? session : null, "business");
+  const ownBusiness = useOwnProfile(ready ? session : null, "business", true);
   const profile = useWorkspaceProfile(session, ready ? account : null, selected, ownBusiness);
   const [deliverables, setDeliverables] = useState<DeliverableLoad>({ status: "idle" });
   const [deliverableAttempt, setDeliverableAttempt] = useState(0);
+  const deliverableGeneration = useRef(0);
+  const deliverableFlight = useRef<AbortController | null>(null);
   const selectedCampaigns = useMemo(() => campaignLoad.status === "ready"
     ? campaignLoad.campaigns.filter((campaign) => campaign.business_id === selected)
     : null, [campaignLoad, selected]);
@@ -243,30 +263,55 @@ export default function BusinessDashboard() {
     return () => controller.abort();
   }, [ready, hasBusinesses]);
 
+  async function readDeliverables(signal: AbortSignal, quiet: boolean, seen: number) {
+    if (!session || selected == null || !selectedCampaigns) return;
+    const businessId = selected;
+    const campaigns = selectedCampaigns;
+    if (!quiet) setDeliverables({ status: "loading" });
+    try {
+      const access = await loadCampaignDeliverables(campaigns, session, signal);
+      if (signal.aborted || seen !== deliverableGeneration.current || !isCurrentSession(session)) return;
+      setDeliverables({ status: "ready", session, businessId, access });
+    } catch (error: unknown) {
+      if (signal.aborted || seen !== deliverableGeneration.current || !isCurrentSession(session)) return;
+      if (error instanceof CollaborationApiError && error.status === 401) {
+        expireSession(session);
+        setDeliverables({ status: "idle" });
+        return;
+      }
+      if (quiet) return;
+      setDeliverables({ status: "error", message: collaborationErrorMessage(error) });
+    }
+  }
+
   useEffect(() => {
     if (!ready || !session || selected == null || !selectedCampaigns) {
+      deliverableGeneration.current += 1;
+      deliverableFlight.current?.abort();
+      deliverableFlight.current = null;
       setDeliverables({ status: "idle" });
       return;
     }
     const controller = new AbortController();
-    setDeliverables({ status: "loading" });
-    loadCampaignDeliverables(selectedCampaigns, session, controller.signal)
-      .then((access) => {
-        if (!controller.signal.aborted && isCurrentSession(session)) {
-          setDeliverables({ status: "ready", session, businessId: selected, access });
-        }
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted || !isCurrentSession(session)) return;
-        if (error instanceof CollaborationApiError && error.status === 401) {
-          expireSession(session);
-          setDeliverables({ status: "idle" });
-          return;
-        }
-        setDeliverables({ status: "error", message: collaborationErrorMessage(error) });
-      });
+    deliverableFlight.current?.abort();
+    deliverableFlight.current = controller;
+    const seen = ++deliverableGeneration.current;
+    const quiet = deliverables.status === "ready" && deliverables.session === session && deliverables.businessId === selected;
+    void readDeliverables(controller.signal, quiet, seen).finally(() => {
+      if (deliverableFlight.current === controller) deliverableFlight.current = null;
+    });
     return () => controller.abort();
   }, [ready, session, selected, selectedCampaigns, deliverableAttempt]);
+
+  useVisibleRefresh((signal) => {
+    if (deliverableFlight.current && !deliverableFlight.current.signal.aborted) return;
+    const controller = new AbortController();
+    deliverableFlight.current = controller;
+    const seen = deliverableGeneration.current;
+    return readDeliverables(AbortSignal.any([signal, controller.signal]), true, seen).finally(() => {
+      if (deliverableFlight.current === controller) deliverableFlight.current = null;
+    });
+  }, ready && selected != null && selectedCampaigns != null);
 
   if (!session || session.role !== "business") {
     return (
@@ -296,37 +341,35 @@ export default function BusinessDashboard() {
   if (scopedDeliverables) deliverableStatus = "ready";
 
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex max-w-2xl flex-col gap-5">
-        <div>
+    <div className="flex flex-col gap-10">
+      <div className="flex flex-col gap-5">
+        <div className="max-w-2xl">
           <h1 className={`break-words ${titleClass}`}>
-            {ready && knownName ? `Welcome back, ${knownName}` : "Welcome back"}
+            {ready && knownName ? `Welcome, ${knownName}` : "Welcome"}
           </h1>
           {profile?.description?.trim() && (
-            <p className="mt-2 text-base text-[var(--cg-muted)]">{profile.description.trim()}</p>
+            <p className="mt-2 text-sm leading-6 text-[var(--cg-muted)]">{profile.description.trim()}</p>
           )}
         </div>
         {ready && (
           <BusinessSwitcher ids={ids} names={names} selected={selected} onChange={choose} />
         )}
-      </div>
 
-      <AccountCheck state={accountState} message={accountError} onRetry={retry} />
-      {ready && (
-        <BusinessApprovalNotice profile={ownBusiness} businessId={selected} />
-      )}
+        <AccountCheck state={accountState} message={accountError} onRetry={retry} />
+        {ready && (
+          <BusinessApprovalNotice profile={ownBusiness} businessId={selected} />
+        )}
 
-      {ready && ids.length === 0 && (
-        <AppNotice
-          tone="info"
-          message="This account is not linked to a business, so there are no campaigns to show."
-        />
-      )}
+        {ready && ids.length === 0 && (
+          <AppNotice
+            tone="info"
+            message="This account is not linked to a business, so there are no campaigns to show."
+          />
+        )}
 
-      {ready && ids.length > 0 && (
-        <>
-          <section aria-label="Overview">
-            <div className="grid gap-3 md:grid-cols-3 md:gap-4">
+        {ready && ids.length > 0 && (
+          <section aria-label="Summary">
+            <div className="grid gap-3 sm:grid-cols-3">
               <DashboardStatCard
                 label="Open campaigns"
                 value={openCount ?? "-"}
@@ -344,10 +387,14 @@ export default function BusinessDashboard() {
               />
             </div>
           </section>
+        )}
+      </div>
 
-          <section className="flex flex-col gap-4">
+      {ready && ids.length > 0 && (
+        <div className="flex flex-col gap-8">
+          <section className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-xl font-semibold text-[var(--cg-primary-dark)]">My Campaigns</h2>
+              <h2 className={sectionTitleClass}>My Campaigns</h2>
               <Link to={`/dashboard/business/campaigns${query}`} className={textLinkClass}>
                 View campaigns
               </Link>
@@ -371,11 +418,12 @@ export default function BusinessDashboard() {
             )}
             {campaignLoad.status === "ready" && campaigns.length > 0 && (
               <CampaignGrid
-                campaigns={campaigns.slice(0, 3)}
+                campaigns={previewCampaigns(campaigns)}
                 counties={counties}
                 session={session}
                 selectedBusinessId={selected}
                 onClosed={applyConfirmedClose}
+                preview
               />
             )}
           </section>
@@ -395,9 +443,10 @@ export default function BusinessDashboard() {
               actionHref={`/dashboard/business/review${query}`}
               actionLabel="Review deliverables"
               limit={3}
+              priority={["submitted", "revision_requested", "draft", "approved"]}
             />
           </section>
-        </>
+        </div>
       )}
     </div>
   );

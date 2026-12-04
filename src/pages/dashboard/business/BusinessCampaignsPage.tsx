@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { AppButton, AppNotice, DashboardEmptyState, LoadingSkeleton } from "../../../components";
 import { verifiedBusinessIds } from "../../../api/auth";
+import { type CampaignStatus } from "../../../api/campaigns";
 import { loadCounties, type County } from "../../../api/directory";
 import { useOwnProfile } from "../../auth/workspaceProfile";
 import { BusinessApprovalNotice } from "./BusinessApprovalNotice";
 import { CampaignGrid } from "./BusinessDashboard";
 import { useBusinessCampaigns } from "./useBusinessCampaigns";
+import { CategoryTabs } from "../shared/CategoryTabs";
 import { BusinessSwitcher, useBusinessNames, useSelectedBusiness } from "../shared/selectedBusiness";
 import {
   AccountCheck,
@@ -15,6 +17,36 @@ import {
   useWorkspaceSession,
   WorkspaceAccess,
 } from "../shared/workspaceSession";
+
+// Active is the open status. Draft and closed keep their own statuses.
+const campaignTabs = [
+  { id: "open", label: "Active", empty: "No active campaigns." },
+  { id: "draft", label: "Drafts", empty: "No drafts." },
+  { id: "closed", label: "Closed", empty: "No closed campaigns." },
+] as const satisfies readonly { id: CampaignStatus; label: string; empty: string }[];
+
+type CreatedCampaign = {
+  status: CampaignStatus;
+  success: string;
+  notice: string | null;
+};
+
+function createdCampaign(state: unknown): CreatedCampaign | null {
+  if (!state || typeof state !== "object" || !("campaignCreated" in state)) return null;
+  const value = state.campaignCreated;
+  if (!value || typeof value !== "object") return null;
+  const status = "status" in value ? value.status : null;
+  const success = "success" in value ? value.success : null;
+  const notice = "notice" in value ? value.notice : null;
+  if ((status !== "draft" && status !== "open" && status !== "closed") || typeof success !== "string" || !success.trim()) {
+    return null;
+  }
+  return {
+    status,
+    success,
+    notice: typeof notice === "string" && notice.trim() ? notice : null,
+  };
+}
 
 export default function BusinessCampaignsPage() {
   const { session, accountState, accountError, retry } = useWorkspaceSession();
@@ -27,7 +59,11 @@ export default function BusinessCampaignsPage() {
     retry: retryCampaigns,
     applyConfirmedClose,
   } = useBusinessCampaigns(ready ? session : null);
-  const ownBusiness = useOwnProfile(ready ? session : null, "business");
+  const location = useLocation();
+  const ownBusiness = useOwnProfile(ready ? session : null, "business", true);
+  const created = createdCampaign(location.state);
+  const [campaignTab, setCampaignTab] = useState<CampaignStatus>(created?.status ?? "open");
+  const [creationNotice, setCreationNotice] = useState<CreatedCampaign | null>(created);
   const [counties, setCounties] = useState<County[]>([]);
   const hasBusinesses = ids.length > 0;
 
@@ -55,6 +91,8 @@ export default function BusinessCampaignsPage() {
   const campaigns = campaignLoad.status === "ready"
     ? campaignLoad.campaigns.filter((campaign) => campaign.business_id === selected)
     : [];
+  const selectedTab = campaignTabs.find((tab) => tab.id === campaignTab) ?? campaignTabs[0];
+  const visibleCampaigns = campaigns.filter((campaign) => campaign.status === selectedTab.id);
 
   return (
     <div className="flex flex-col gap-6">
@@ -69,6 +107,24 @@ export default function BusinessCampaignsPage() {
       </div>
 
       <AccountCheck state={accountState} message={accountError} onRetry={retry} />
+      {creationNotice && (
+        <div className="space-y-3">
+          {creationNotice.success && (
+            <AppNotice
+              tone="success"
+              message={creationNotice.success}
+              onClose={() => setCreationNotice((current) => current?.notice ? { ...current, success: "" } : null)}
+            />
+          )}
+          {creationNotice.notice && (
+            <AppNotice
+              tone="info"
+              message={creationNotice.notice}
+              onClose={() => setCreationNotice((current) => current?.success ? { ...current, notice: null } : null)}
+            />
+          )}
+        </div>
+      )}
       {ready && (
         <BusinessApprovalNotice profile={ownBusiness} businessId={selected} />
       )}
@@ -98,13 +154,28 @@ export default function BusinessCampaignsPage() {
         <DashboardEmptyState message="No campaigns were returned for this business." />
       )}
       {ready && campaignLoad.status === "ready" && campaigns.length > 0 && (
-        <CampaignGrid
-          campaigns={campaigns}
-          counties={counties}
-          session={session}
-          selectedBusinessId={selected}
-          onClosed={applyConfirmedClose}
-        />
+        <CategoryTabs
+          label="Campaign status"
+          categories={campaignTabs.map((tab) => ({
+            id: tab.id,
+            label: tab.label,
+            count: campaigns.filter((campaign) => campaign.status === tab.id).length,
+          }))}
+          selected={campaignTab}
+          onSelect={setCampaignTab}
+        >
+          {visibleCampaigns.length > 0 ? (
+            <CampaignGrid
+              campaigns={visibleCampaigns}
+              counties={counties}
+              session={session}
+              selectedBusinessId={selected}
+              onClosed={applyConfirmedClose}
+            />
+          ) : (
+            <DashboardEmptyState message={selectedTab.empty} />
+          )}
+        </CategoryTabs>
       )}
     </div>
   );

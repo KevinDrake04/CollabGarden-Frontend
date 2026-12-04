@@ -1,18 +1,23 @@
 /// <reference types="vite/client" />
 
+import { legalAgreementVersion } from "../components/LegalConsent";
 import type { SignupSocialLink } from "../utils/socialLinks";
 
 export type AccountRole = "business" | "creator" | "admin";
 
-export type Session = {
+type SessionFields = {
   accessToken: string;
   refreshToken?: string;
   userId: string;
   email: string;
-  role: AccountRole;
   businessId: number | null;
   businessIds: number[] | null;
 };
+
+export type Session = SessionFields & (
+  | { role: AccountRole; needsOnboarding: false }
+  | { role: null; needsOnboarding: true }
+);
 
 // signed-in: signup returned a token and /auth/me confirmed the account.
 // created: the account exists, but no session could be opened from the response.
@@ -44,14 +49,19 @@ function postAuth(endpoint: "login" | "signup", body: object) {
   });
 }
 
+function cleanDetail(message: string) {
+  return message.replace(/^Value error,\s*/i, "").trim();
+}
+
 function errorMessage(status: number, body: unknown) {
   if (body && typeof body === "object" && "detail" in body) {
     const detail = body.detail;
-    if (typeof detail === "string" && detail.trim()) return detail;
+    if (typeof detail === "string" && detail.trim()) return cleanDetail(detail);
     if (Array.isArray(detail)) {
       const messages = detail.flatMap((item) => {
         if (!item || typeof item !== "object" || typeof item.msg !== "string") return [];
-        return item.msg.trim() ? [item.msg] : [];
+        const message = cleanDetail(item.msg);
+        return message ? [message] : [];
       });
       if (messages.length > 0) return messages.join(" ");
     }
@@ -90,7 +100,8 @@ function accountRecord(body: unknown) {
 export type AccountProfile = {
   id: string;
   email: string;
-  role: AccountRole;
+  role: AccountRole | null;
+  needsOnboarding: boolean;
   businessId: number | null;
   businessIds: number[] | null;
   creatorId: number | null;
@@ -108,7 +119,13 @@ export function parseAccount(body: unknown): AccountProfile {
   const id = typeof account.id === "string" ? account.id : "";
   const email = typeof account.email === "string" ? account.email : "";
   const role = roleOf(account.role);
-  if (!id || !role) {
+  const hasOnboardingFlag = "needs_onboarding" in account;
+  if (hasOnboardingFlag && typeof account.needs_onboarding !== "boolean") {
+    throw new AuthError(200, "The account response did not include an id and role.");
+  }
+  // A missing flag means an older payload: a role is complete, and no role stays incomplete.
+  const needsOnboarding = hasOnboardingFlag ? account.needs_onboarding === true : role === null;
+  if (!id || needsOnboarding !== (role === null)) {
     throw new AuthError(200, "The account response did not include an id and role.");
   }
 
@@ -139,7 +156,39 @@ export function parseAccount(body: unknown): AccountProfile {
     ? account.display_name.trim()
     : null;
 
-  return { id, email, role, businessId, businessIds, creatorId, displayName };
+  return { id, email, role, needsOnboarding, businessId, businessIds, creatorId, displayName };
+}
+
+export function sessionForAccount(
+  account: AccountProfile,
+  tokens: { accessToken: string; refreshToken?: string; fallbackEmail?: string },
+): Session {
+  if (account.needsOnboarding !== (account.role === null)) {
+    throw new AuthError(200, "The account response did not include an id and role.");
+  }
+  const refreshToken = tokens.refreshToken || undefined;
+  const shared = {
+    accessToken: tokens.accessToken,
+    userId: account.id,
+    email: account.email || tokens.fallbackEmail || "",
+    ...(refreshToken ? { refreshToken } : {}),
+  };
+  if (account.role) {
+    return {
+      ...shared,
+      role: account.role,
+      needsOnboarding: false,
+      businessId: account.businessId,
+      businessIds: account.businessIds,
+    };
+  }
+  return {
+    ...shared,
+    role: null,
+    needsOnboarding: true,
+    businessId: null,
+    businessIds: [],
+  };
 }
 
 // Ids the account is allowed to use. Nothing is added that /auth/me did not return.
@@ -165,6 +214,7 @@ export function verifiedBusinessIds(account: {
 export async function fetchAccount(token: string, signal?: AbortSignal) {
   const response = await fetch(`${apiUrl()}/auth/me`, {
     headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+    cache: "no-store",
     signal,
   });
   const body = await readBody(response);
@@ -182,7 +232,7 @@ function authPayload(body: unknown) {
   return { accessToken, refreshToken, userId, email };
 }
 
-async function sessionFromTokens(input: {
+export async function sessionFromTokens(input: {
   accessToken: string;
   refreshToken: string;
   fallbackEmail: string;
@@ -193,16 +243,14 @@ async function sessionFromTokens(input: {
     throw new AuthError(200, "The account response did not match the signed-in user.");
   }
 
-  const session: Session = {
-    accessToken: input.accessToken,
-    userId: account.id,
-    email: account.email || input.fallbackEmail,
-    role: account.role,
-    businessId: account.businessId,
-    businessIds: account.businessIds,
+  return {
+    session: sessionForAccount(account, {
+      accessToken: input.accessToken,
+      refreshToken: input.refreshToken,
+      fallbackEmail: input.fallbackEmail,
+    }),
+    account,
   };
-  if (input.refreshToken) session.refreshToken = input.refreshToken;
-  return { session, account };
 }
 
 export async function login(email: string, password: string): Promise<VerifiedSession> {
@@ -223,11 +271,64 @@ export async function login(email: string, password: string): Promise<VerifiedSe
   });
 }
 
+function positiveCountyId(value: number | null | undefined) {
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+export type OnboardingInput = {
+  role: "business" | "creator";
+  name: string;
+  countyId?: number | null;
+  agreed: boolean;
+  socialLinks?: SignupSocialLink[];
+};
+
+export function onboardingRequestBody(input: OnboardingInput) {
+  const county = positiveCountyId(input.countyId);
+  const consent = {
+    accept_terms: input.agreed === true,
+    accept_privacy: input.agreed === true,
+    legal_version: legalAgreementVersion,
+  };
+  if (input.role === "business") {
+    return {
+      role: input.role,
+      business_name: input.name,
+      ...(county ? { county_id: county } : {}),
+      ...consent,
+    };
+  }
+  return {
+    role: input.role,
+    display_name: input.name,
+    ...(county ? { county_id: county } : {}),
+    social_links: input.socialLinks ?? [],
+    ...consent,
+  };
+}
+
+export async function completeOnboarding(token: string, input: OnboardingInput) {
+  const response = await fetch(`${apiUrl()}/auth/complete-onboarding`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    cache: "no-store",
+    body: JSON.stringify(onboardingRequestBody(input)),
+  });
+  const body = await readBody(response);
+  if (!response.ok) throw new AuthError(response.status, errorMessage(response.status, body));
+  return parseAccount(body);
+}
+
 type SignupInput = {
   email: string;
   password: string;
   name: string;
   countyId?: number | null;
+  agreed: boolean;
 } & (
   | { role: "business" }
   | { role: "creator"; socialLinks: SignupSocialLink[] }
@@ -241,6 +342,9 @@ type SignupBody = {
   display_name?: string;
   county_id?: number;
   social_links?: SignupSocialLink[];
+  accept_terms?: true;
+  accept_privacy?: true;
+  legal_version?: typeof legalAgreementVersion;
 };
 
 export function signupRequestBody(input: SignupInput): SignupBody {
@@ -257,8 +361,13 @@ export function signupRequestBody(input: SignupInput): SignupBody {
     body.social_links = input.socialLinks;
   }
 
-  if (typeof input.countyId === "number" && Number.isInteger(input.countyId) && input.countyId > 0) {
-    body.county_id = input.countyId;
+  const county = positiveCountyId(input.countyId);
+  if (county) body.county_id = county;
+
+  if (input.agreed) {
+    body.accept_terms = true;
+    body.accept_privacy = true;
+    body.legal_version = legalAgreementVersion;
   }
 
   return body;

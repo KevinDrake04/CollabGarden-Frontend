@@ -24,19 +24,28 @@
   stroke-width: 3.5px;
 }
 
-.nj-county-map .nj-county[aria-pressed="true"] {
+.nj-county-map .nj-county.is-selected {
   fill: var(--cg-primary);
   stroke: var(--cg-primary-dark);
 }
 
-.nj-county-map .nj-county[aria-pressed="true"]:hover {
+.nj-county-map .nj-county.is-selected:hover {
   fill: var(--cg-primary-dark);
   stroke: var(--cg-text);
 }
 
-.nj-county-map .nj-county[aria-pressed="true"]:focus-visible {
+.nj-county-map .nj-county.is-selected:focus-visible {
   fill: var(--cg-primary);
   stroke: var(--cg-warning);
+}
+
+.nj-county-map--static {
+  pointer-events: none;
+  cursor: default;
+}
+
+.nj-county-map--static .nj-county {
+  cursor: default;
 }
 
 @media (prefers-reduced-motion: reduce) {
