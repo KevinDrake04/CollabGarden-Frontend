@@ -157,12 +157,12 @@ function AttachmentLine({ attachment }: { attachment: DeliverableAttachment }) {
           href={href}
           target="_blank"
           rel="noreferrer"
-          className="break-all text-sm font-medium text-[var(--cg-primary-dark)]"
+          className="break-all text-sm font-medium leading-6 text-[var(--cg-primary-dark)]"
         >
           {label}: {attachment.url}
         </a>
       ) : (
-        <span className="break-all text-sm">
+        <span className="break-all text-sm leading-6 text-[var(--cg-text)]">
           {label}: {attachment.url}
         </span>
       )}
@@ -220,21 +220,21 @@ export function DeliverableCard({
       </div>
 
       {deliverable.description && (
-        <p className="text-sm leading-6 wrap-anywhere text-[var(--cg-muted)]">{deliverable.description}</p>
+        <p className="text-sm leading-6 wrap-anywhere text-[var(--cg-text)]">{deliverable.description}</p>
       )}
 
-      <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+      <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 text-sm leading-5">
         {facts.flatMap(([label, value]) => [
-          <dt key={`${label}-label`} className="text-[var(--cg-muted)]">{label}</dt>,
-          <dd key={`${label}-value`} className="min-w-0 wrap-anywhere text-[var(--cg-text)]">{value}</dd>,
+          <dt key={`${label}-label`} className="text-[#4f625a]">{label}</dt>,
+          <dd key={`${label}-value`} className="min-w-0 font-medium wrap-anywhere text-[var(--cg-text)]">{value}</dd>,
         ])}
       </dl>
 
       {deliverable.attachments.length === 0 ? (
-        <p className="text-sm text-[var(--cg-muted)]">No attachments</p>
+        <p className="text-sm leading-5 text-[#4f625a]">No attachments</p>
       ) : (
         <div>
-          <h4 className="text-sm font-medium text-[var(--cg-muted)]">Attachments</h4>
+          <h4 className="text-sm font-medium leading-5 text-[#4f625a]">Attachments</h4>
           <ul className="mt-2 flex flex-col gap-2">
             {deliverable.attachments.map((attachment, index) => (
               <AttachmentLine
@@ -548,7 +548,7 @@ export function DeliverableReview({
           disabled={locked}
           helper="Required for a revision request. Approve can include this comment, and it can be left blank."
         />
-        {blockedReason && <p className="text-sm text-[var(--cg-muted)]">{blockedReason}</p>}
+        {blockedReason && <p className="text-sm leading-5 text-[#4f625a]">{blockedReason}</p>}
         <div className="flex flex-wrap gap-3">
           <AppButton
             isDisabled={locked}

@@ -127,19 +127,23 @@ export default function LoginPage() {
                 onChange={(event) => setPassword(event.target.value)}
               />
               <InputGroup.Suffix>
-                <button
-                  type="button"
-                  className="cg-focus inline-flex items-center rounded-md text-[var(--cg-muted)]"
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  aria-pressed={showPassword}
-                  onClick={() => setShowPassword((current) => !current)}
-                >
-                  {showPassword ? (
-                    <EyeOff size={18} aria-hidden="true" />
-                  ) : (
-                    <Eye size={18} aria-hidden="true" />
-                  )}
-                </button>
+                <span className="relative inline-flex size-[18px] shrink-0">
+                  <button
+                    type="button"
+                    className="absolute top-1/2 left-1/2 z-10 inline-flex size-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-md text-[var(--cg-muted)] outline-none focus:[&>span]:outline-2 focus:[&>span]:outline-offset-2 focus:[&>span]:outline-solid focus:[&>span]:outline-[var(--cg-primary-dark)]"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showPassword}
+                    onClick={() => setShowPassword((current) => !current)}
+                  >
+                    <span className="inline-flex size-[18px] items-center justify-center rounded-md">
+                      {showPassword ? (
+                        <EyeOff size={18} aria-hidden="true" />
+                      ) : (
+                        <Eye size={18} aria-hidden="true" />
+                      )}
+                    </span>
+                  </button>
+                </span>
               </InputGroup.Suffix>
             </InputGroup>
           </TextField>

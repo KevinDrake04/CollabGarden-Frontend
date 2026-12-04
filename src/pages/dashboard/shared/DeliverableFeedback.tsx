@@ -18,18 +18,18 @@ function FeedbackEntry({ entry }: { entry: Feedback }) {
   const revision = entry.feedback_type === "revision_request";
   return (
     <div className={revision
-      ? "flex flex-col gap-1 rounded-xl border border-[var(--cg-warning)] bg-[var(--cg-warning-bg)] px-3 py-2.5 text-sm text-[var(--cg-warning-fg)]"
-      : "flex flex-col gap-1 rounded-xl bg-[var(--cg-background)] px-3 py-2.5 text-sm text-[var(--cg-text)]"}>
-      <p className="font-semibold">
+      ? "flex flex-col gap-1.5 rounded-xl border-l-2 border-l-[var(--cg-warning)] bg-[#fffcf5] px-3 py-2.5 text-sm leading-5 text-[var(--cg-text)]"
+      : "flex flex-col gap-1.5 rounded-xl bg-[var(--cg-background)] px-3 py-2.5 text-sm leading-5 text-[var(--cg-text)]"}>
+      <p className="font-semibold leading-5">
         {revision ? "Revision requested" : "Approved"}
         {revision && entry.resolved_at && " (resolved)"}
       </p>
       {entry.created_at && (
-        <time dateTime={entry.created_at} className={revision ? "text-xs" : "text-xs text-[var(--cg-muted)]"}>
+        <time dateTime={entry.created_at} className={revision ? "text-xs leading-4 text-[var(--cg-muted)]" : "text-xs leading-4 text-[#4f625a]"}>
           {new Date(entry.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
         </time>
       )}
-      <p className="whitespace-pre-wrap break-words">{entry.comment || "No comment."}</p>
+      <p className="whitespace-pre-wrap break-words leading-6">{entry.comment || "No comment."}</p>
     </div>
   );
 }
@@ -62,7 +62,7 @@ export function DeliverableFeedback({ deliverable, session }: { deliverable: Del
       <details onToggle={(event) => {
         if (event.currentTarget.open && !history) void loadHistory();
       }}>
-        <summary className="w-fit cursor-pointer text-sm font-medium text-[var(--cg-primary-dark)]">
+        <summary className="min-h-10 w-fit cursor-pointer py-2.5 text-sm font-medium leading-5 text-[var(--cg-primary-dark)] md:min-h-9 md:py-2">
           Feedback history
         </summary>
         <div className="mt-2 flex flex-col items-start gap-2" aria-live="polite">
