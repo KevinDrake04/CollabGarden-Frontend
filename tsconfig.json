@@ -8,6 +8,8 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
+    "noEmitOnError": true,
+    "outDir": "dist",
     "allowImportingTsExtensions": true,
     "isolatedModules": true
   },
