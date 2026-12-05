@@ -88,7 +88,7 @@ export function useOpportunities(active: boolean, { includeDirectory = true } = 
 
 export function OpportunityList({
   campaigns, businesses, counties, session, applications, profileLink, publicList = false, discoverFrom,
-  showRequirements = false, currentApplicationId = null,
+  showRequirements = false, currentApplicationId = null, embedded = false,
 }: {
   campaigns: Campaign[];
   businesses: Pick<Business, "business_id" | "name" | "logo_url">[];
@@ -100,6 +100,7 @@ export function OpportunityList({
   discoverFrom?: string;
   showRequirements?: boolean;
   currentApplicationId?: number | null;
+  embedded?: boolean;
 }) {
   const location = useLocation();
   const returnTo = discoverFrom ?? `${location.pathname}${location.search}${location.hash}`;
@@ -107,48 +108,47 @@ export function OpportunityList({
   const applicationByCampaign = new Map(applications.load.status === "ready"
     ? applications.load.items.map((item) => [item.campaign_id, item]) : []);
 
-  return (
-    <div className="grid gap-3 md:grid-cols-2">
-      {campaigns.map((campaign) => {
-        const business = businessById.get(campaign.business_id);
-        const details = {
-          businessName: business?.name.trim() || `Business ${campaign.business_id}`,
-          imageUrl: profileImageUrl(business?.logo_url) ?? undefined,
-          title: campaign.name,
-          location: countyLabel(campaign.county_ids, counties),
-          date: dateLabel(campaign),
-          offer: campaign.offer_type,
-          requirements: requirementsLabel(campaign.deliverable_requirements),
-        };
-        const application = applicationByCampaign.get(campaign.campaign_id);
-        return (
-          <OpportunityCard
-            key={campaign.campaign_id}
+  const cards = campaigns.map((campaign) => {
+    const business = businessById.get(campaign.business_id);
+    const details = {
+      businessName: business?.name.trim() || `Business ${campaign.business_id}`,
+      imageUrl: profileImageUrl(business?.logo_url) ?? undefined,
+      title: campaign.name,
+      location: countyLabel(campaign.county_ids, counties),
+      date: dateLabel(campaign),
+      offer: campaign.offer_type,
+      requirements: requirementsLabel(campaign.deliverable_requirements),
+    };
+    const application = applicationByCampaign.get(campaign.campaign_id);
+    return (
+      <OpportunityCard
+        key={campaign.campaign_id}
+        {...details}
+        id={application ? `application-${application.application_id}` : undefined}
+        current={application?.application_id === currentApplicationId}
+        businessLink={profileLink ?? {
+          to: profilePath({ id: `business-${campaign.business_id}` }),
+          state: profileReturnState(returnTo) ?? profileReturnFromLocation(location),
+        }}
+        description={campaign.description?.trim() || "No description was provided."}
+        heading={publicList ? "h2" : "h3"}
+        requirements={publicList || showRequirements ? details.requirements : undefined}
+      >
+        {session?.role === "creator" && applications.load.status === "ready" && (
+          <CreatorApplicationAction
+            key={`${session.userId}:${session.accessToken}`}
             {...details}
-            id={application ? `application-${application.application_id}` : undefined}
-            current={application?.application_id === currentApplicationId}
-            businessLink={profileLink ?? {
-              to: profilePath({ id: `business-${campaign.business_id}` }),
-              state: profileReturnState(returnTo) ?? profileReturnFromLocation(location),
-            }}
-            description={campaign.description?.trim() || "No description was provided."}
-            heading={publicList ? "h2" : "h3"}
-            requirements={publicList || showRequirements ? details.requirements : undefined}
-          >
-            {session?.role === "creator" && applications.load.status === "ready" && (
-              <CreatorApplicationAction
-                key={`${session.userId}:${session.accessToken}`}
-                {...details}
-                campaignId={campaign.campaign_id}
-                session={session}
-                application={application}
-                mutation={applications.mutations.get(campaign.campaign_id)}
-                reload={applications.reload}
-              />
-            )}
-          </OpportunityCard>
-        );
-      })}
-    </div>
-  );
+            campaignId={campaign.campaign_id}
+            session={session}
+            application={application}
+            mutation={applications.mutations.get(campaign.campaign_id)}
+            reload={applications.reload}
+          />
+        )}
+      </OpportunityCard>
+    );
+  });
+
+  if (embedded) return cards;
+  return <div className="grid items-start gap-3 md:grid-cols-2">{cards}</div>;
 }

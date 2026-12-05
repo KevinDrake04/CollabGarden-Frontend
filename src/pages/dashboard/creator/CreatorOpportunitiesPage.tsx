@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useSearchParams } from "react-router";
 import type { ApplicationStatus, Campaign, CampaignApplication } from "../../../api/campaigns";
 import { AppButton, AppNotice, DashboardEmptyState, LoadingSkeleton } from "../../../components";
@@ -7,6 +8,8 @@ import {
   CreatorApplicationHistory,
   useCreatorApplications,
 } from "../../campaigns/CreatorApplications";
+import { AvailableCampaigns } from "../../campaigns/AvailableCampaigns";
+import { filterCampaignCatalog, readCampaignFilters } from "../../campaigns/campaignDiscovery";
 import { OpportunityList, useOpportunities } from "../../campaigns/OpportunityList";
 import { parsePositiveId, useScrollToId } from "../shared/deepLink";
 import { CategoryTabs } from "../shared/CategoryTabs";
@@ -38,7 +41,7 @@ export default function CreatorOpportunitiesPage() {
   const { session, accountState, accountError, retry } = useWorkspaceSession();
   const ready = accountState === "ready" && session?.role === "creator";
   const applications = useCreatorApplications(ready ? session : null);
-  const { load: opportunities, retry: retryOpportunities } = useOpportunities(ready);
+  const { load: opportunities, countyStatus, retry: retryOpportunities } = useOpportunities(ready);
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get("status");
   const category: OpportunityCategory = categories.some((tab) => tab.id === requested)
@@ -58,6 +61,23 @@ export default function CreatorOpportunitiesPage() {
   const appliedIds = new Set(items.map((item) => item.campaign_id));
   // Open campaigns from the existing list, excluding any the creator already applied to.
   const available = campaigns.filter((campaign) => campaign.status === "open" && !appliedIds.has(campaign.campaign_id));
+  const opportunityFilters = useMemo(
+    () => readCampaignFilters(searchParams),
+    [searchParams],
+  );
+  const availableCatalog = opportunities.status === "ready"
+    ? filterCampaignCatalog({
+      campaigns: available,
+      filters: opportunityFilters,
+      businesses: opportunities.businesses,
+      counties: opportunities.counties,
+      countyStatus,
+      mode: "opportunity",
+    })
+    : null;
+  const availableCount = availableCatalog && !availableCatalog.pending && !availableCatalog.failed
+    ? availableCatalog.matched.length
+    : available.length;
   const showCategories = ready && applications.load.status === "ready" && opportunities.status !== "loading";
   useScrollToId(applicationId == null ? null : `application-${applicationId}`, showCategories);
   const statusTab = applicationTabs.find((tab) => tab.id === category);
@@ -125,7 +145,7 @@ export default function CreatorOpportunitiesPage() {
             id: tab.id,
             label: tab.label,
             count: tab.id === "available"
-              ? available.length
+              ? availableCount
               : items.filter((item) => item.status === tab.id).length,
             attention: tab.attention,
           }))}
@@ -133,16 +153,17 @@ export default function CreatorOpportunitiesPage() {
           onSelect={selectCategory}
         >
           {category === "available" && (opportunityError ?? (
-            available.length === 0 ? (
-              <DashboardEmptyState title="No open campaigns" message="Check back for new collaborations from local businesses." />
-            ) : opportunities.status === "ready" && (
-              <OpportunityList
-                campaigns={available}
+            opportunities.status === "ready" && availableCatalog && (
+              <AvailableCampaigns
+                filters={opportunityFilters}
+                catalog={availableCatalog}
+                total={available.length}
                 businesses={opportunities.businesses}
                 counties={opportunities.counties}
                 session={session}
                 applications={applications}
                 currentApplicationId={applicationId}
+                onRetry={retryOpportunities}
               />
             )
           ))}
@@ -150,9 +171,10 @@ export default function CreatorOpportunitiesPage() {
             <p className="text-sm text-[var(--cg-muted)]">{statusTab.empty}</p>
           )}
           {(statusCampaigns.length > 0 || statusHistory.length > 0) && (
-            <div className="flex flex-col gap-3">
+            <div className="grid items-start gap-3 md:grid-cols-2">
               {statusCampaigns.length > 0 && opportunities.status === "ready" && (
                 <OpportunityList
+                  embedded
                   campaigns={statusCampaigns}
                   businesses={opportunities.businesses}
                   counties={opportunities.counties}
@@ -161,7 +183,7 @@ export default function CreatorOpportunitiesPage() {
                   currentApplicationId={applicationId}
                 />
               )}
-              {statusHistory.length > 0 && <CreatorApplicationHistory items={statusHistory} />}
+              {statusHistory.length > 0 && <CreatorApplicationHistory embedded items={statusHistory} />}
             </div>
           )}
         </CategoryTabs>

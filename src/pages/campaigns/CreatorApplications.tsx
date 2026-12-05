@@ -387,7 +387,15 @@ function ApplicationRow({ item }: { item: CampaignApplication }) {
   );
 }
 
-function ApplicationCards({ items, dense = false }: { items: CampaignApplication[]; dense?: boolean }) {
+function ApplicationCards({
+  items,
+  dense = false,
+  embedded = false,
+}: {
+  items: CampaignApplication[];
+  dense?: boolean;
+  embedded?: boolean;
+}) {
   if (dense) {
     return (
       <ul className="divide-y divide-[var(--cg-border)] overflow-hidden rounded-2xl border border-[var(--cg-border)] bg-white">
@@ -406,28 +414,32 @@ function ApplicationCards({ items, dense = false }: { items: CampaignApplication
     );
   }
 
-  return (
-    <ul className="grid gap-3 md:grid-cols-2">
-      {items.map((item) => (
-        <li key={item.application_id} className="min-w-0 rounded-2xl border border-[var(--cg-border)] bg-white">
-          <Link
-            to={applicationPath(item)}
-            id={`application-${item.application_id}`}
-            className="cg-focus flex items-start gap-3 rounded-2xl p-4 text-inherit no-underline hover:bg-[var(--cg-background)]"
-          >
-            <ApplicationRow item={item} />
-          </Link>
-        </li>
-      ))}
-    </ul>
-  );
+  const cards = items.map((item) => (
+    <article key={item.application_id} className="min-w-0 rounded-2xl border border-[var(--cg-border)] bg-white shadow-sm">
+      <Link
+        to={applicationPath(item)}
+        id={`application-${item.application_id}`}
+        className="cg-focus flex scroll-mt-24 items-start gap-3 rounded-2xl p-4 text-inherit no-underline hover:bg-[var(--cg-background)]"
+      >
+        <span className="min-w-0 flex-1 wrap-anywhere text-lg leading-snug font-semibold text-[var(--cg-text)]">
+          {item.campaign?.name || `Campaign ${item.campaign_id}`}
+        </span>
+        <span className="shrink-0">
+          <ApplicationStatusChip status={item.status} showContext />
+        </span>
+      </Link>
+    </article>
+  ));
+  if (embedded) return cards;
+  return <div className="grid items-start gap-3 md:grid-cols-2">{cards}</div>;
 }
 
-export function CreatorApplicationHistory({ items, focus, limit, moreHref }: {
+export function CreatorApplicationHistory({ items, focus, limit, moreHref, embedded = false }: {
   items: CampaignApplication[];
   focus?: readonly ApplicationStatus[];
   limit?: number;
   moreHref?: string;
+  embedded?: boolean;
 }) {
   if (items.length === 0) {
     return <DashboardEmptyState message="You haven't applied to any campaigns yet." />;
@@ -451,5 +463,5 @@ export function CreatorApplicationHistory({ items, focus, limit, moreHref }: {
     );
   }
 
-  return <ApplicationCards items={items} />;
+  return <ApplicationCards items={items} embedded={embedded} />;
 }

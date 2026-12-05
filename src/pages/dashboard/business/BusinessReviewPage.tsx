@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { Accordion, Chip } from "@heroui/react";
 import { RotateCw } from "lucide-react";
@@ -127,10 +127,12 @@ export default function BusinessReviewPage() {
         </p>
       </div>
 
-      <BusinessSwitcher ids={ids} names={names} selected={selected} onChange={choose} />
+      {view.kind === "error" && ids.length > 1 && (
+        <BusinessSwitcher ids={ids} names={names} selected={selected} onChange={choose} />
+      )}
 
-      {(view.kind === "checking" || view.kind === "loading") && (
-        <LoadingBlock label={view.kind === "checking" ? "Checking this account..." : "Loading deliverables."} />
+      {(view.kind === "checking" || view.kind === "loading") && !active && (
+        <LoadingBlock label="Checking this account..." />
       )}
 
       {view.kind === "signed-out" && view.expired && (
@@ -171,10 +173,14 @@ export default function BusinessReviewPage() {
         </div>
       )}
 
-      {active && (
+      {active && view.kind !== "error" && (
         <BusinessWorkspace
           key={`${active.userId}:${active.accessToken}`}
           workspace={view.kind === "ready" ? view.workspace : null}
+          ids={ids}
+          names={names}
+          selected={selected}
+          onChange={choose}
           onAccess={updateAccess}
           reload={reload}
         />
@@ -183,12 +189,58 @@ export default function BusinessReviewPage() {
   );
 }
 
+function ReviewToolbar({
+  ids,
+  names,
+  selected,
+  onChange,
+  onReload,
+  reloadDisabled,
+}: {
+  ids: number[];
+  names: Map<number, string>;
+  selected: number | null;
+  onChange: (id: number) => void;
+  onReload: () => void;
+  reloadDisabled: boolean;
+}) {
+  const hasSwitcher = ids.length > 1;
+  return (
+    <div className={`flex flex-col gap-3 sm:flex-row sm:items-end ${
+      hasSwitcher ? "sm:justify-between" : "items-end sm:justify-end"
+    }`}>
+      {hasSwitcher && (
+        <div className="min-w-0 w-full sm:max-w-md">
+          <BusinessSwitcher ids={ids} names={names} selected={selected} onChange={onChange} />
+        </div>
+      )}
+      <AppButton
+        variant="secondary"
+        className={hasSwitcher ? "w-full shrink-0 sm:w-auto" : "shrink-0"}
+        isDisabled={reloadDisabled}
+        onPress={onReload}
+      >
+        <RotateCw aria-hidden="true" className="size-4!" />
+        Reload
+      </AppButton>
+    </div>
+  );
+}
+
 function BusinessWorkspace({
   workspace,
+  ids,
+  names,
+  selected,
+  onChange,
   onAccess,
   reload,
 }: {
   workspace: CollaborationWorkspace | null;
+  ids: number[];
+  names: Map<number, string>;
+  selected: number | null;
+  onChange: (id: number) => void;
   onAccess: (
     update: (access: CollaborationWorkspace["access"]) => CollaborationWorkspace["access"],
   ) => void;
@@ -206,19 +258,50 @@ function BusinessWorkspace({
   const found = workspace && requestedDeliverable != null
     ? workspace.access.flatMap((entry) => entry.error ? [] : entry.deliverables.flatMap((deliverable) => (
       deliverable.deliverable_id === requestedDeliverable
-        ? [{ deliverable, campaignId: entry.campaign.campaign_id }]
+        ? [{
+          deliverable,
+          campaignId: entry.campaign.campaign_id,
+          campaignStatus: entry.campaign.status,
+        }]
         : []
     )))[0] ?? null
     : null;
   const foundTab = found ? reviewTabs.find((tab) => tab.id === found.deliverable.status)?.id ?? null : null;
-  const reviewTab: ReviewTab = foundTab
-    ?? (reviewTabs.some((tab) => tab.id === requestedStatus) ? requestedStatus as ReviewTab : "submitted");
-  const targetCampaignId = found?.campaignId ?? requestedCampaign;
+  const deliverableMatches = found != null && campaignMatches(found.campaignStatus, campaignFilter);
+  const requestedEntry = workspace && requestedCampaign != null
+    ? workspace.access.find((entry) => !entry.error && entry.campaign.campaign_id === requestedCampaign) ?? null
+    : null;
+  const campaignLinkMatches = requestedEntry != null && campaignMatches(requestedEntry.campaign.status, campaignFilter);
+  // A campaign filter the user selected wins over a deep link that points at a hidden campaign.
+  const reviewTab: ReviewTab = deliverableMatches && foundTab
+    ? foundTab
+    : reviewTabs.some((tab) => tab.id === requestedStatus) ? requestedStatus as ReviewTab : "submitted";
+  const targetCampaignId = deliverableMatches
+    ? found.campaignId
+    : campaignLinkMatches
+      ? requestedCampaign
+      : null;
   useScrollToId(
-    found ? `deliverable-${found.deliverable.deliverable_id}` : targetCampaignId == null ? null : `campaign-${targetCampaignId}`,
+    deliverableMatches && found
+      ? `deliverable-${found.deliverable.deliverable_id}`
+      : targetCampaignId == null ? null : `campaign-${targetCampaignId}`,
     workspace != null,
   );
-  if (!workspace) return null;
+  if (!workspace) {
+    return (
+      <div className="flex flex-col gap-4">
+        <ReviewToolbar
+          ids={ids}
+          names={names}
+          selected={selected}
+          onChange={onChange}
+          onReload={reload}
+          reloadDisabled
+        />
+        <LoadingBlock label="Loading deliverables." />
+      </div>
+    );
+  }
   const { session } = workspace;
   const available = workspace.access.filter((entry) => !entry.error);
   const denied = workspace.access.filter((entry) => entry.error);
@@ -244,6 +327,9 @@ function BusinessWorkspace({
     const params = new URLSearchParams(searchParams);
     if (next === "all") params.delete("campaigns");
     else params.set("campaigns", next);
+    params.delete("deliverable");
+    params.delete("campaign");
+    if (!params.get("status") && reviewTab !== "submitted") params.set("status", reviewTab);
     setSearchParams(params, { replace: true });
   }
 
@@ -289,15 +375,17 @@ function BusinessWorkspace({
   }
 
   return (
-    <>
-      <div className="flex flex-wrap items-center justify-end gap-3">
-        <AppButton variant="secondary" isDisabled={pending !== null} onPress={reload}>
-          <RotateCw aria-hidden="true" className="size-4!" />
-          Reload
-        </AppButton>
-      </div>
+    <div className="flex flex-col gap-4">
+      <ReviewToolbar
+        ids={ids}
+        names={names}
+        selected={selected}
+        onChange={onChange}
+        onReload={reload}
+        reloadDisabled={pending !== null}
+      />
 
-      <div id="collaboration-feedback" aria-live="polite">
+      <div id="collaboration-feedback" aria-live="polite" className={feedback ? undefined : "sr-only"}>
         {feedback && (
           <AppNotice tone={feedback.tone} message={feedback.message} onClose={() => setFeedback(null)} />
         )}
@@ -353,7 +441,6 @@ function BusinessWorkspace({
                 empty={filteredEmpty(currentReview.empty, campaignFilter)}
                 status={currentReview.id}
                 filter={campaignFilter}
-                targetCampaignId={targetCampaignId}
                 workspace={workspace}
                 comments={comments}
                 pending={pending}
@@ -364,7 +451,7 @@ function BusinessWorkspace({
           )}
         </>
       )}
-    </>
+    </div>
   );
 }
 
@@ -423,7 +510,6 @@ function ReviewGroup({
   empty,
   status,
   filter,
-  targetCampaignId,
   workspace,
   comments,
   pending,
@@ -433,7 +519,6 @@ function ReviewGroup({
   empty: string;
   status: ReviewTab;
   filter: CampaignFilter;
-  targetCampaignId: number | null;
   workspace: CollaborationWorkspace;
   comments: Record<number, string>;
   pending: Pending | null;
@@ -442,9 +527,25 @@ function ReviewGroup({
 }) {
   const groups = reviewGroups(workspace, status).filter((group) => campaignMatches(group.status, filter));
   const [singular, plural] = deliverableCountWords[status];
-  const expanded = groups
-    .filter((group) => group.id === targetCampaignId || status === "submitted" || group.status !== "closed")
-    .map((group) => String(group.id));
+  const viewKey = `${status}:${filter}`;
+  const visibleKey = groups.map((group) => String(group.id)).join(",");
+  const [expansion, setExpansion] = useState<{ view: string; keys: string[]; managed: boolean }>({
+    view: "",
+    keys: [],
+    managed: false,
+  });
+  const visibleIds = visibleKey ? visibleKey.split(",") : [];
+  if (expansion.view !== viewKey) {
+    setExpansion({ view: viewKey, keys: visibleIds, managed: false });
+  } else if (!expansion.managed && expansion.keys.join(",") !== visibleKey) {
+    setExpansion({ view: viewKey, keys: visibleIds, managed: false });
+  }
+  const expandedKeys = useMemo(() => {
+    const visible = visibleKey ? visibleKey.split(",") : [];
+    if (expansion.view !== viewKey || !expansion.managed) return visible;
+    const allowed = new Set(visible);
+    return expansion.keys.filter((id) => allowed.has(id));
+  }, [expansion, viewKey, visibleKey]);
 
   if (groups.length === 0) {
     return <p className="text-sm text-[var(--cg-muted)]">{empty}</p>;
@@ -452,10 +553,12 @@ function ReviewGroup({
 
   return (
     <Accordion
-      key={`${status}:${filter}:${targetCampaignId ?? "none"}`}
       className="cg-campaign-accordion"
       allowsMultipleExpanded
-      defaultExpandedKeys={expanded}
+      expandedKeys={expandedKeys}
+      onExpandedChange={(keys) => {
+        setExpansion({ view: viewKey, keys: [...keys].map(String), managed: true });
+      }}
     >
       {groups.map((group) => {
         const campaignStatus = campaignStatusChip(group.status);
@@ -476,9 +579,8 @@ function ReviewGroup({
                 <Accordion.Indicator />
               </Accordion.Trigger>
             </Accordion.Heading>
-            <Accordion.Panel>
-              <Accordion.Body className="flex flex-col gap-3 px-3 pb-3 text-[var(--cg-text)]">
-                <div id={`campaign-${group.id}`} tabIndex={-1} aria-label={group.name} className="scroll-mt-24" />
+            <Accordion.Panel id={`campaign-${group.id}`} className="scroll-mt-24">
+              <Accordion.Body>
                 {group.deliverables.map((deliverable) => (
                   <div
                     key={deliverable.deliverable_id}

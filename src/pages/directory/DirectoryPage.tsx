@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useNavigationType } from "react-router";
-import { Pagination } from "@heroui/react";
 import { ArrowUpRight, Copy, MapPin, RotateCw } from "lucide-react";
 import {
   AppAvatar,
@@ -17,24 +16,33 @@ import {
   profilePath,
   readDirectory,
   searchEntries,
-  type County,
   type DirectoryEntry,
   type DirectoryType,
 } from "../../api/directory";
-import type { Campaign } from "../../api/campaigns";
-import { countyNameKey } from "../../utils/countyNames";
-import { NJCountyMap } from "../../components/maps/NJCountyMap";
-import { NJ_COUNTY_NAMES, readCountyParams } from "../../components/maps/countyPaths";
 import { useLiveSession, useVerifiedAccount } from "../auth/session";
 import { CreatorApplicationFeedback, useCreatorApplications } from "../campaigns/CreatorApplications";
+import { CampaignOfferField } from "../campaigns/CampaignOfferField";
+import {
+  countPlace,
+  emptyCountyPlace,
+  filterCampaignCatalog,
+  offerSummarySuffix,
+  pageCount,
+  pageSlice,
+  readCampaignFilters,
+  readOfferParam,
+  readPage,
+  sameCounties,
+  writeCountyParams,
+  type CampaignOfferFilter,
+} from "../campaigns/campaignDiscovery";
 import { OpportunityList, useOpportunities } from "../campaigns/OpportunityList";
-import { countyLabel } from "../dashboard/shared/campaignLabels";
+import { ResultsPagination } from "../campaigns/ResultsPagination";
 import { profileReturnFromLocation } from "../profiles/ProfileChrome";
-import CountyFilter from "./CountyFilter";
+import { CountyFilterRow, DesktopCountyMap } from "./CountyFilter";
 
 // Business, creator, and open-campaign endpoints return the full collection.
-// None of them accept a page or limit, so paging is applied after search and county filters.
-const PAGE_SIZE = 12;
+// None of them accept a page or limit, so paging is applied after search, county, and offer filters.
 
 type DiscoverKind = DirectoryType | "campaign";
 
@@ -48,6 +56,7 @@ type Filters = {
   type: DiscoverKind;
   counties: string[];
   query: string;
+  offer: CampaignOfferFilter;
 };
 
 function readDiscoverKind(value: string | null): DiscoverKind {
@@ -59,34 +68,15 @@ function readFilters(search: string): Filters {
   const params = new URLSearchParams(search);
   return {
     type: readDiscoverKind(params.get("type")),
-    counties: readCountyParams(params),
-    query: params.get("q") ?? "",
+    ...readCampaignFilters(params),
   };
-}
-
-function sameCounties(left: string[], right: string[]) {
-  return left.length === right.length && left.every((name, index) => name === right[index]);
-}
-
-function readPage(value: string | null) {
-  if (!value || !/^[1-9]\d*$/.test(value)) return 1;
-  const page = Number(value);
-  return Number.isSafeInteger(page) ? page : 1;
-}
-
-function pageCount(total: number) {
-  return Math.max(1, Math.ceil(total / PAGE_SIZE));
 }
 
 function sameFilters(left: Filters, right: Filters) {
   return left.type === right.type
     && left.query === right.query
+    && left.offer === right.offer
     && sameCounties(left.counties, right.counties);
-}
-
-function writeCountyParams(params: URLSearchParams, counties: string[]) {
-  params.delete("county");
-  counties.forEach((county) => params.append("county", county));
 }
 
 // Business is the default tab, so its type stays out of the URL.
@@ -97,14 +87,9 @@ function writeFilterParams(filters: Partial<Filters>, current: URLSearchParams) 
   if (filters.query) params.set("q", filters.query);
   if (filters.query === "") params.delete("q");
   if (filters.counties) writeCountyParams(params, filters.counties);
+  if (filters.offer) params.set("offer", filters.offer);
+  if (filters.offer === "") params.delete("offer");
   return params;
-}
-
-function emptyCountyPlace(names: string[]) {
-  const labeled = names.map((name) => `${name} County`);
-  if (labeled.length === 1) return labeled[0];
-  if (labeled.length === 2) return `${labeled[0]} or ${labeled[1]}`;
-  return "these counties";
 }
 
 function locationLabel(county: string) {
@@ -113,45 +98,6 @@ function locationLabel(county: string) {
   if (names.length === 1) return `${names[0]} County, NJ`;
   if (names.length === 2) return `${names[0]} and ${names[1]} Counties, NJ`;
   return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]} Counties, NJ`;
-}
-
-function countPlace(names: string[]) {
-  if (names.length === 0) return "";
-  if (names.length === 1) return ` in ${names[0]} County`;
-  if (names.length === 2) return ` in ${names[0]} and ${names[1]} Counties`;
-  return ` in ${names.length} counties`;
-}
-
-// The open-campaign list includes county ids. Several selected counties are
-// applied here because that request accepts one county id at a time.
-function selectedCountyIds(names: string[], counties: County[]) {
-  const wanted = new Set(names.map((name) => countyNameKey(name)));
-  const ids = new Set<number>();
-  for (const county of counties) {
-    const key = countyNameKey(county.name);
-    if (!wanted.has(key) || !Number.isInteger(county.county_id)) continue;
-    ids.add(county.county_id);
-    wanted.delete(key);
-  }
-  return wanted.size === 0 ? ids : null;
-}
-
-function searchCampaigns(
-  campaigns: Campaign[],
-  query: string,
-  businesses: { business_id: number; name: string }[],
-  counties: County[],
-) {
-  const search = query.trim().toLowerCase();
-  if (!search) return campaigns;
-  const names = new Map(businesses.map((business) => [business.business_id, business.name]));
-  return campaigns.filter((campaign) => [
-    campaign.name,
-    campaign.description ?? "",
-    names.get(campaign.business_id) ?? "",
-    campaign.offer_type ?? "",
-    countyLabel(campaign.county_ids, counties),
-  ].some((value) => value.toLowerCase().includes(search)));
 }
 
 let didPrefetchOtherTab = false;
@@ -199,7 +145,7 @@ export default function DirectoryPage() {
   const focusHeading = state?.focusDirectoryHeading === true;
   const filterState = focusHeading ? undefined : state;
   const filters = useMemo(() => readFilters(search), [search]);
-  const { type, counties, query } = filters;
+  const { type, counties, query, offer } = filters;
   const showingCampaigns = type === "campaign";
   const directoryType = showingCampaigns ? null : type;
   const resultKey = directoryType ? directoryCacheKey(directoryType, counties) : "";
@@ -245,10 +191,17 @@ export default function DirectoryPage() {
     setNotice("");
 
     const params = new URLSearchParams(search);
+    let changed = false;
     if (!sameCounties(params.getAll("county"), filters.counties)) {
       writeCountyParams(params, filters.counties);
-      navigate({ search: params.toString(), hash }, { replace: true, state: filterState });
+      changed = true;
     }
+    const offerParam = params.get("offer");
+    if (offerParam && readOfferParam(offerParam) === "") {
+      params.delete("offer");
+      changed = true;
+    }
+    if (changed) navigate({ search: params.toString(), hash }, { replace: true, state: filterState });
   }, [search, filters.counties, hash, filterState, navigate]);
 
   // Recheck freshness when URL filters change, keeping saved results during a refresh.
@@ -319,12 +272,18 @@ export default function DirectoryPage() {
   }
 
   function clearFilters() {
-    updateFilters({ counties: [], query: "" });
+    updateFilters(showingCampaigns
+      ? { counties: [], query: "", offer: "" }
+      : { counties: [], query: "" });
   }
 
   async function copyFilterLink() {
     const params = writeFilterParams(
-      { ...filters, query: filters.query.trim() },
+      {
+        ...filters,
+        query: filters.query.trim(),
+        offer: filters.type === "campaign" ? filters.offer : "",
+      },
       new URLSearchParams(),
     );
     if (readPage(search ? new URLSearchParams(search).get("page") : null) > 1) {
@@ -344,51 +303,54 @@ export default function DirectoryPage() {
   const entries = searchEntries(result.entries ?? [], query);
   const hasSearch = Boolean(query.trim());
   const hasCounty = counties.length > 0;
-  const hasFilters = hasSearch || hasCounty;
+  const hasOffer = showingCampaigns && Boolean(offer);
+  const hasFilters = hasSearch || hasCounty || hasOffer;
   const loadedCampaigns = campaignLoad.status === "ready" ? campaignLoad : null;
-  const selectedIds = loadedCampaigns && hasCounty && countyStatus === "ready"
-    ? selectedCountyIds(counties, loadedCampaigns.counties)
-    : null;
   const campaignFailed = showingCampaigns && campaignLoad.status === "error";
-  const countyFilterFailed = showingCampaigns && hasCounty && (
-    countyStatus === "error"
-    || (countyStatus === "ready" && loadedCampaigns !== null && selectedIds === null)
-  );
+  const openCampaigns = loadedCampaigns
+    ? loadedCampaigns.campaigns.filter((campaign) => campaign.status === "open")
+    : [];
+  const catalog = filterCampaignCatalog({
+    campaigns: openCampaigns,
+    filters: { query, counties, offer: showingCampaigns ? offer : "" },
+    businesses: loadedCampaigns?.businesses ?? [],
+    counties: loadedCampaigns?.counties ?? [],
+    countyStatus,
+    mode: "discover",
+  });
+  const countyFilterFailed = showingCampaigns && catalog.failed;
   const loading = showingCampaigns
-    ? !campaignFailed && !countyFilterFailed && (loadedCampaigns === null || (hasCounty && countyStatus === "loading"))
+    ? !campaignFailed && !countyFilterFailed && (loadedCampaigns === null || catalog.pending)
     : result.entries === null && !result.loadFailed;
   const error = showingCampaigns
     ? campaignFailed || countyFilterFailed
     : result.entries === null && result.loadFailed;
-  const openCampaigns = loadedCampaigns
-    ? loadedCampaigns.campaigns.filter((campaign) => campaign.status === "open")
-    : [];
-  const campaignsInCounty = selectedIds
-    ? openCampaigns.filter((campaign) => campaign.county_ids.some((id) => selectedIds.has(id)))
-    : openCampaigns;
-  const visibleCampaigns = showingCampaigns && loadedCampaigns && !loading && !error
-    ? searchCampaigns(campaignsInCounty, query, loadedCampaigns.businesses, loadedCampaigns.counties)
-    : [];
+  const visibleCampaigns = showingCampaigns && !loading && !error ? catalog.matched : [];
   const countyHasNoListings = showingCampaigns
-    ? !loading && !error && hasCounty && campaignsInCounty.length === 0
+    ? !loading && !error && catalog.countyEmpty
     : hasCounty && result.entries?.length === 0;
   const resultCount = showingCampaigns ? visibleCampaigns.length : entries.length;
   const requestedPage = readPage(new URLSearchParams(search).get("page"));
   const pages = pageCount(resultCount);
   const page = loading || error ? requestedPage : Math.min(requestedPage, pages);
-  const pageStart = (page - 1) * PAGE_SIZE;
-  const pageEntries = entries.slice(pageStart, pageStart + PAGE_SIZE);
-  const pageCampaigns = visibleCampaigns.slice(pageStart, pageStart + PAGE_SIZE);
-  const rangeStart = resultCount === 0 ? 0 : pageStart + 1;
-  const rangeEnd = Math.min(resultCount, pageStart + PAGE_SIZE);
+  const shown = showingCampaigns ? pageSlice(visibleCampaigns, page) : pageSlice(entries, page);
+  const pageEntries = pageSlice(entries, page).items;
+  const pageCampaigns = pageSlice(visibleCampaigns, page).items;
+  const rangeStart = shown.start;
+  const rangeEnd = shown.end;
   const place = emptyCountyPlace(filters.counties);
   const [itemName, pluralName] = discoverNames[type];
   const countLabel = resultCount === 1 ? itemName : pluralName;
+  const offerSuffix = showingCampaigns ? offerSummarySuffix(offer) : "";
   const noOpenCampaigns = openCampaigns.length === 0 && !hasSearch;
-  const noResultsDescription = hasSearch && hasCounty
-    ? `Nothing in ${place} matches this search.`
+  const noResultsDescription = !showingCampaigns
+    ? hasSearch && hasCounty
+      ? `Nothing in ${place} matches this search.`
+      : hasFilters
+        ? "Try a different search or county."
+        : "There are no listings to show right now."
     : hasFilters
-      ? "Try a different search or county."
+      ? "Try a different search, county, or offer."
       : "There are no listings to show right now.";
   const clearFiltersButton = hasFilters && (
     <AppButton variant="neutral" onPress={clearFilters}>
@@ -444,7 +406,7 @@ export default function DirectoryPage() {
               type="button"
               aria-pressed={filters.type === option}
               onClick={() => updateFilters({ type: option })}
-              className={`min-w-0 flex-1 rounded-lg px-3 py-2 text-sm font-semibold whitespace-nowrap transition-colors sm:flex-none sm:px-5 ${
+              className={`cg-focus min-w-0 flex-1 rounded-lg px-3 py-2 text-sm font-semibold whitespace-nowrap transition-colors sm:flex-none sm:px-5 ${
                 filters.type === option
                   ? "bg-[var(--cg-primary)] text-white"
                   : "text-[var(--cg-muted)] hover:bg-white hover:text-[var(--cg-primary-dark)]"
@@ -454,28 +416,24 @@ export default function DirectoryPage() {
             </button>
           ))}
         </div>
-        <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-end">
+        <div className={`mt-3 grid grid-cols-1 gap-3 lg:items-end ${
+          showingCampaigns
+            ? "lg:grid-cols-[minmax(0,1fr)_minmax(12rem,16rem)_11rem]"
+            : "lg:grid-cols-[minmax(0,1fr)_16rem]"
+        }`}>
           <AppSearch
             label={showingCampaigns ? "Search campaigns" : "Search directory"}
             placeholder={showingCampaigns ? "Search name or description" : "Search name or category"}
             value={filters.query}
             onChange={(query) => updateFilters({ query }, "search")}
           />
-          <div className="flex min-w-0 items-center gap-3">
-            <div
-              className="pointer-events-none w-[4.5rem] shrink-0 rounded-xl bg-[var(--cg-background)] p-1 lg:hidden"
-              aria-hidden="true"
-            >
-              <NJCountyMap interactive={false} selected={counties} />
-            </div>
-            <div className="min-w-0 flex-1">
-              <CountyFilter
-                options={NJ_COUNTY_NAMES}
-                selected={filters.counties}
-                onChange={(selected) => updateFilters({ counties: selected })}
-              />
-            </div>
-          </div>
+          <CountyFilterRow
+            selected={filters.counties}
+            onChange={(selected) => updateFilters({ counties: selected })}
+          />
+          {showingCampaigns && (
+            <CampaignOfferField value={offer} onChange={(next) => updateFilters({ offer: next })} />
+          )}
         </div>
       </div>
 
@@ -491,14 +449,14 @@ export default function DirectoryPage() {
             {loading ? resultSummary : resultCount === 0 ? (
               <>
                 <span className="font-semibold text-[var(--cg-primary-dark)]">{resultCount}</span>
-                {` ${countLabel}${countPlace(filters.counties)}`}
+                {` ${countLabel}${countPlace(filters.counties)}${offerSuffix}`}
               </>
             ) : (
               <>
                 <span className="font-semibold text-[var(--cg-primary-dark)]">
                   {`Showing ${rangeStart}-${rangeEnd} of ${resultCount}`}
                 </span>
-                {` ${countLabel}${countPlace(filters.counties)}`}
+                {` ${countLabel}${countPlace(filters.counties)}${offerSuffix}`}
               </>
             )}
           </p>
@@ -527,17 +485,11 @@ export default function DirectoryPage() {
       )}
 
       <div className="mt-5 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(300px,340px)] lg:items-start lg:gap-8">
-      <aside
-        aria-labelledby="directory-map-heading"
-        className="hidden lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1 lg:block"
-      >
-        <h2 id="directory-map-heading" className="sr-only">Counties</h2>
-        <NJCountyMap
-          selected={counties}
-          emptyLabel="All counties"
-          onSelect={(name) => updateFilters({ counties: [name] })}
-        />
-      </aside>
+      <DesktopCountyMap
+        selected={counties}
+        headingId="directory-map-heading"
+        onSelect={(name) => updateFilters({ counties: [name] })}
+      />
 
       <div className="min-w-0 lg:col-start-1 lg:row-start-1">
       {loading ? (
@@ -640,32 +592,8 @@ export default function DirectoryPage() {
           {pageEntries.map((entry) => <DirectoryCard key={entry.id} entry={entry} />)}
         </div>
       )}
-      {!loading && !error && pages > 1 && (
-        <Pagination aria-label="Results pages" className="mt-5">
-          <Pagination.Summary>{`Page ${page} of ${pages}`}</Pagination.Summary>
-          <Pagination.Content>
-            <Pagination.Item>
-              <Pagination.Previous
-                isDisabled={page <= 1}
-                aria-label={page > 1 ? `Previous page, page ${page - 1}` : "Previous page"}
-                onPress={() => showPage(page - 1)}
-              >
-                <Pagination.PreviousIcon />
-                <span>Previous</span>
-              </Pagination.Previous>
-            </Pagination.Item>
-            <Pagination.Item>
-              <Pagination.Next
-                isDisabled={page >= pages}
-                aria-label={page < pages ? `Next page, page ${page + 1}` : "Next page"}
-                onPress={() => showPage(page + 1)}
-              >
-                <span>Next</span>
-                <Pagination.NextIcon />
-              </Pagination.Next>
-            </Pagination.Item>
-          </Pagination.Content>
-        </Pagination>
+      {!loading && !error && (
+        <ResultsPagination page={page} pages={pages} onPage={showPage} />
       )}
       </div>
       </div>

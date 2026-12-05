@@ -309,7 +309,7 @@ export function OpportunityCard({
       id={id}
       tabIndex={id ? -1 : undefined}
       data-current={current ? "true" : undefined}
-      className={`scroll-mt-24 flex h-full min-w-0 flex-col gap-3 rounded-2xl border bg-white p-4 shadow-sm ${
+      className={`scroll-mt-24 flex min-w-0 flex-col gap-3 rounded-2xl border bg-white p-4 shadow-sm ${
         current
           ? "border-[var(--cg-primary)] ring-2 ring-[var(--cg-primary)] ring-offset-2"
           : "border-[var(--cg-border)]"
@@ -329,7 +329,7 @@ export function OpportunityCard({
         </p>
       )}
       {(location || date || children) && (
-        <div className="mt-auto flex flex-col gap-3">
+        <div className="flex flex-col gap-3">
           <CampaignMetadata location={location} date={date} />
           {children && <div className="flex min-w-0 flex-wrap items-center gap-2">{children}</div>}
         </div>

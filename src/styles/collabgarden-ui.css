@@ -347,6 +347,14 @@
   margin-top: 0.2rem;
 }
 
+.cg-campaign-accordion .accordion__body-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0 1rem 0.75rem;
+  color: var(--cg-text);
+}
+
 /* Status frame for deliverable cards and grouped rows. Pills stay separate. */
 .cg-deliverable-surface[data-status] {
   border: 1px solid var(--cg-border);

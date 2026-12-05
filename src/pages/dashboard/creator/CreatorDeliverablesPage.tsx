@@ -722,9 +722,8 @@ function StatusGroups({
                     <Accordion.Indicator />
                   </Accordion.Trigger>
                 </Accordion.Heading>
-                <Accordion.Panel>
-                  <Accordion.Body className="flex flex-col gap-3 px-3 pb-3 text-[var(--cg-text)]">
-                    <div id={`campaign-${group.id}`} tabIndex={-1} aria-label={group.name} className="scroll-mt-24" />
+                <Accordion.Panel id={`campaign-${group.id}`} className="scroll-mt-24">
+                  <Accordion.Body>
                     {group.requirements && (
                       <p className="text-sm text-[var(--cg-text)]">
                         <span className="font-medium">Needs</span> {group.requirements}
