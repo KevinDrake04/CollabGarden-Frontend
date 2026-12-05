@@ -235,7 +235,7 @@ export default function NewCampaignPage() {
   const requirementsCheck = usePublishedRequirements(openCampaign && !saved.requirementsVerified ? saved : null, (record) => {
     if (savedRef.current?.campaignId !== record.campaign_id) return;
     remember(record);
-    if (record.status === "closed") setApiError("This campaign is closed, so it cannot be edited.");
+    if (record.status === "closed") setApiError("This campaign is closed. Edit it from My Campaigns.");
   });
 
   async function submit(target: "draft" | "open") {
@@ -243,7 +243,7 @@ export default function NewCampaignPage() {
     const current = savedRef.current;
     const requested = campaignSaveTarget(current, target);
     if (!requested) {
-      setApiError("This campaign is closed, so it cannot be edited.");
+      setApiError("This campaign is closed. Edit it from My Campaigns.");
       return;
     }
     const includeRequirements = current?.status !== "open";
@@ -306,7 +306,7 @@ export default function NewCampaignPage() {
         token: fresh.accessToken,
         businessId,
         campaignId: requestCampaignId,
-        includeRequirements,
+        status: current?.status ?? null,
         signal: controller.signal,
       });
       if (!saveStillCurrent(controller.signal, fresh, requestCampaignId)) return;
@@ -316,7 +316,7 @@ export default function NewCampaignPage() {
       }
       remember(campaign);
       if (campaign.status === "closed") {
-        setApiError("This campaign is closed, so it cannot be edited.");
+        setApiError("This campaign is closed. Edit it from My Campaigns.");
         return;
       }
       if (campaign.status !== requested) {
@@ -521,9 +521,10 @@ export default function NewCampaignPage() {
               counties={counties}
               submitting={submitting}
               actionsDisabled={actionsDisabled}
-              requirementsLocked={saved != null && saved.status !== "draft"}
+              requirementsLocked={openCampaign}
+              fieldsLocked={openCampaign}
               requirementsCheck={requirementsCheck}
-              saveMode={openCampaign ? "open" : "draft"}
+              saveMode={saved?.status === "closed" ? "closed" : openCampaign ? "open" : "draft"}
               banner={apiError || publication || openCampaign ? banner : null}
               onChange={(next) => {
                 setValues(next);

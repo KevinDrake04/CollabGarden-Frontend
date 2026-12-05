@@ -5,9 +5,14 @@
 // name, and deliverable_requirements (at least one). Status is not part of create.
 // Each requirement is { deliverable_type: post | story | reel, quantity }, and
 // quantity must be an integer greater than zero.
-// PATCH /api/v1/campaigns/{campaign_id} can set status to draft, open, or closed.
-// Publishing means status "open". There is no "published" status.
-// Deliverable requirements are omitted from updates once a campaign is open.
+// PATCH /api/v1/campaigns/{campaign_id} treats every present key as a change,
+// including a value that matches the saved campaign.
+// Drafts can change every field. Status can move to open or closed.
+// Open campaigns can change description and status only. Status can move to
+// closed, and cannot move back to draft. Publishing means status "open".
+// Closed campaigns can change every field. Status can move back to open, and
+// cannot move back to draft. This editor saves closed campaigns in place and
+// does not change their status.
 // GET /api/v1/campaigns/{campaign_id} reads one campaign. Callers must still
 // reject a campaign whose business_id is outside the signed-in account's
 // business ids. A draft missing from that read is taken from the authenticated
@@ -103,20 +108,97 @@ function baseUrl() {
   return url;
 }
 
+const campaignFieldLabels: Record<string, string> = {
+  name: "campaign title",
+  description: "description",
+  offer_type: "offer type",
+  starts_on: "start date",
+  ends_on: "end date",
+  county_ids: "counties",
+  deliverable_requirements: "deliverable requirements",
+  deliverable_type: "deliverable type",
+  quantity: "quantity",
+  status: "status",
+  business_id: "business",
+};
+
+function campaignFieldLabel(field: string) {
+  return campaignFieldLabels[field] ?? field.replaceAll("_", " ");
+}
+
+function joinFieldLabels(labels: string[]) {
+  if (labels.length === 0) return "other details";
+  if (labels.length === 1) return labels[0];
+  if (labels.length === 2) return `${labels[0]} and ${labels[1]}`;
+  return `${labels.slice(0, -1).join(", ")}, and ${labels[labels.length - 1]}`;
+}
+
+function listedCampaignFields(serialized: string) {
+  return [...serialized.matchAll(/['"]([A-Za-z_][A-Za-z0-9_]*)['"]/g)].map((match) => (
+    campaignFieldLabel(match[1])
+  ));
+}
+
+export function readableCampaignDetail(detail: string) {
+  const text = detail.trim().replace(/^Value error,\s*/i, "");
+  const locked = text.match(
+    /^Open campaigns can only change description and status\. Close the campaign to change:\s*(\[[\s\S]*\])\s*$/,
+  );
+  if (locked) {
+    return `Published campaigns can only change the description. Close the campaign before changing ${joinFieldLabels(listedCampaignFields(locked[1]))}.`;
+  }
+  if (text === "ends_on cannot be before starts_on") {
+    return "The end date must be on or after the start date.";
+  }
+  const empty = text.match(/^([a-z_]+) cannot be null$/);
+  if (empty && campaignFieldLabels[empty[1]]) {
+    const label = campaignFieldLabel(empty[1]);
+    const article = /^[aeiou]/i.test(label) ? "an" : "a";
+    return `Enter ${article} ${label}.`;
+  }
+  const transition = text.match(/^Cannot change status from ([a-z]+) to ([a-z]+)$/);
+  if (transition) {
+    const from = transition[1];
+    const to = transition[2];
+    if (to === "draft") return `A ${from} campaign cannot be changed back to a draft.`;
+    return `A ${from} campaign cannot be changed to ${to}.`;
+  }
+  if (text.startsWith("Unknown county_id")) return "One of the selected counties is not available.";
+  return text
+    .replaceAll(/\bdeliverable_requirements\b/g, "deliverable requirements")
+    .replaceAll(/\bdeliverable_type\b/g, "deliverable type")
+    .replaceAll(/\boffer_type\b/g, "offer type")
+    .replaceAll(/\bcounty_ids\b/g, "counties")
+    .replaceAll(/\bstarts_on\b/g, "start date")
+    .replaceAll(/\bends_on\b/g, "end date")
+    .replaceAll(/\bbusiness_id\b/g, "business");
+}
+
+function validationMessage(item: unknown) {
+  if (!item || typeof item !== "object" || !("msg" in item)) return [];
+  const message = item.msg;
+  if (typeof message !== "string" || !message.trim()) return [];
+  const readable = readableCampaignDetail(message);
+  const loc = "loc" in item && Array.isArray(item.loc) ? item.loc : [];
+  const field = [...loc].reverse().find((part): part is string => (
+    typeof part === "string" && part !== "body" && part !== "query" && part !== "path"
+  ));
+  if (!field) return [readable];
+  const label = campaignFieldLabel(field);
+  if (readable.toLowerCase().includes(label)) return [readable];
+  return [`${label.charAt(0).toUpperCase()}${label.slice(1)}: ${readable}`];
+}
+
 function errorMessage(status: number, body: unknown) {
   if (!body || typeof body !== "object" || !("detail" in body)) {
     return `API request failed: ${status}`;
   }
 
   const detail = body.detail;
-  if (typeof detail === "string" && detail.trim()) return detail;
+  if (typeof detail === "string" && detail.trim()) return readableCampaignDetail(detail);
 
   if (Array.isArray(detail)) {
-    const messages = detail.flatMap((item) => {
-      if (!item || typeof item !== "object" || !("msg" in item)) return [];
-      if (typeof item.msg !== "string" || !item.msg.trim()) return [];
-      return [item.msg];
-    });
+    const messages = detail.flatMap(validationMessage);
     if (messages.length > 0) return messages.join(" ");
   }
 
@@ -410,15 +492,46 @@ export async function getCampaign(campaignId: number, token: string, signal?: Ab
   }
 }
 
-export async function verifyDraftForSave(campaignId: number, businessId: number, token: string, signal?: AbortSignal) {
-  // Another editor may have published the draft since this form was loaded.
+const refreshBeforeEditing = "This campaign changed. Refresh it from My Campaigns before editing again.";
+
+export async function verifyCampaignStatusForSave(
+  campaignId: number,
+  businessId: number,
+  expected: CampaignStatus,
+  token: string,
+  signal?: AbortSignal,
+) {
   const current = await getCampaign(campaignId, token, signal);
   if (current.business_id !== businessId) {
     throw new CampaignApiError(403, "This account cannot edit a campaign for that business.");
   }
-  if (current.status !== "draft") {
-    throw new CampaignApiError(409, "This campaign changed. Refresh it from My Campaigns before editing again.");
+  if (current.status !== expected) {
+    throw new CampaignApiError(409, refreshBeforeEditing);
   }
+}
+
+export function verifyDraftForSave(campaignId: number, businessId: number, token: string, signal?: AbortSignal) {
+  // Another editor may have published the draft since this form was loaded.
+  return verifyCampaignStatusForSave(campaignId, businessId, "draft", token, signal);
+}
+
+// Open updates keep only the fields the backend accepts. Any other key is a
+// change, even when the form still shows the saved value. Closed and draft
+// updates can send the whole editable record. Status is a separate request.
+export function campaignPatch(status: CampaignStatus, input: CampaignInput): Partial<CampaignInput> {
+  if (status === "open") return { description: input.description };
+  const patch: Partial<CampaignInput> = {
+    name: input.name,
+    description: input.description,
+    offer_type: input.offer_type,
+    starts_on: input.starts_on,
+    ends_on: input.ends_on,
+    county_ids: [...input.county_ids],
+  };
+  if (input.deliverable_requirements !== undefined) {
+    patch.deliverable_requirements = input.deliverable_requirements.map((item) => ({ ...item }));
+  }
+  return patch;
 }
 
 function createCampaign(
@@ -452,30 +565,20 @@ function updateCampaign(
 export async function saveExistingCampaign(options: {
   campaignId: number;
   input: CampaignInput;
-  target: "draft" | "open";
+  status: CampaignStatus;
+  publish: boolean;
   token: string;
-  includeRequirements: boolean;
   signal?: AbortSignal;
 }) {
-  const { campaignId, input, target, token, includeRequirements, signal } = options;
+  const { campaignId, input, status, publish, token, signal } = options;
   if (!Number.isInteger(campaignId) || campaignId < 1) {
-    throw new CampaignApiError(404, "This draft could not be found.");
+    throw new CampaignApiError(404, "This campaign could not be found.");
   }
-  // Leave status out of field edits so they keep even a recently changed status.
-  const fields: Partial<CampaignInput> = {
-    name: input.name,
-    description: input.description,
-    offer_type: input.offer_type,
-    starts_on: input.starts_on,
-    ends_on: input.ends_on,
-    county_ids: input.county_ids,
-  };
-  if (includeRequirements) fields.deliverable_requirements = input.deliverable_requirements;
-
-  const saved = await updateCampaign(campaignId, fields, token, signal);
-  if (!includeRequirements || target !== "open" || saved.campaign_id !== campaignId || saved.status !== "draft") {
-    return saved;
-  }
+  // Field edits never include status. Publishing a draft is a second request,
+  // and only while that save is still a draft. Open and closed saves stay put.
+  const saved = await updateCampaign(campaignId, campaignPatch(status, input), token, signal);
+  const shouldPublish = publish && status === "draft" && saved.campaign_id === campaignId && saved.status === "draft";
+  if (!shouldPublish) return saved;
   try {
     return await updateCampaign(campaignId, { status: "open" }, token, signal);
   } catch (error) {
@@ -619,10 +722,10 @@ export async function submitCampaign(options: {
   token: string | null;
   businessId: number | null;
   campaignId: number | null;
-  includeRequirements: boolean;
+  status: CampaignStatus | null;
   signal?: AbortSignal;
 }) {
-  const { input, target, token, businessId, campaignId, includeRequirements, signal } = options;
+  const { input, target, token, businessId, campaignId, status, signal } = options;
 
   if (!token || businessId == null) {
     throw new CampaignApiError(401, "Sign in with a business account before saving a campaign.");
@@ -641,12 +744,16 @@ export async function submitCampaign(options: {
     }
   }
 
+  if (status == null || status === "closed") {
+    throw new CampaignApiError(409, refreshBeforeEditing);
+  }
+
   return saveExistingCampaign({
     campaignId,
     input,
-    target,
+    status,
+    publish: target === "open",
     token,
-    includeRequirements,
     signal,
   });
 }

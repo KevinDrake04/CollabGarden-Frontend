@@ -21,6 +21,7 @@ import {
   campaignKeepingLockedRequirements,
   getCampaign,
   saveExistingCampaign,
+  verifyCampaignStatusForSave,
   verifyDraftForSave,
   type Campaign,
 } from "../../api/campaigns";
@@ -42,7 +43,6 @@ type Editor =
   | { status: "no-business" }
   | { status: "error"; message: string }
   | { status: "denied" }
-  | { status: "closed" }
   | { status: "ready"; counties: County[]; businessName: string; campaign: Campaign };
 
 function isAbort(error: unknown) {
@@ -65,9 +65,10 @@ function loadFailure(error: unknown) {
   return "This campaign could not be loaded.";
 }
 
-function partialMessage(campaign: Campaign, target: "draft" | "open", detail: string) {
+function partialMessage(campaign: Campaign, detail: string) {
   const name = campaign.name.trim() || "This campaign";
-  return `${name} was saved with status ${campaign.status}. Changing it to ${target} failed: ${detail}`;
+  const savedAs = campaign.status === "draft" ? "a draft" : campaign.status;
+  return `${name} was saved as ${savedAs}. Publishing failed: ${detail}`;
 }
 
 function roleNotice(role: Session["role"]) {
@@ -116,7 +117,7 @@ export default function EditCampaignPage() {
   const [editor, setEditor] = useState<Editor>({ status: "loading" });
   const [values, setValues] = useState<CampaignFormValues>(emptyCampaignForm);
   const [errors, setErrors] = useState<CampaignFormErrors>({});
-  const [submitting, setSubmitting] = useState<"draft" | "open" | null>(null);
+  const [submitting, setSubmitting] = useState<"draft" | "open" | "closed" | null>(null);
   const [apiError, setApiError] = useState("");
   const [publication, setPublication] = useState<PublicationFeedback | null>(null);
   const request = useRef<AbortController | null>(null);
@@ -192,10 +193,6 @@ export default function EditCampaignPage() {
           setEditor({ status: "denied" });
           return;
         }
-        if (campaign.status === "closed") {
-          setEditor({ status: "closed" });
-          return;
-        }
 
         const [counties, businessName] = await Promise.all([
           loadCounties(controller.signal),
@@ -227,12 +224,7 @@ export default function EditCampaignPage() {
   }
 
   function remember(campaign: Campaign) {
-    if (campaign.status === "closed") {
-      setEditor({ status: "closed" });
-      setApiError("This campaign is closed, so it cannot be edited.");
-      return;
-    }
-    if (campaign.status === "open" && Array.isArray(campaign.deliverable_requirements)) {
+    if (campaign.status !== "draft" && Array.isArray(campaign.deliverable_requirements)) {
       const { requirements } = campaignToFormValues(campaign);
       setValues((current) => ({ ...current, requirements }));
     }
@@ -254,25 +246,27 @@ export default function EditCampaignPage() {
 
   async function submit(target: "draft" | "open") {
     const loadedCampaign = campaignRef.current;
-    if (submitting || requirementsCheck?.status === "loading" || !loadedCampaign || loadedCampaign.status === "closed") return;
-    const requested = loadedCampaign.status === "open" ? "open" : target;
+    if (submitting || requirementsCheck?.status === "loading" || !loadedCampaign) return;
+    const status = loadedCampaign.status;
+    const publishing = status === "draft" && target === "open";
+    const requested = status === "draft" ? target : status;
     const existingId = loadedCampaign.campaign_id;
     const businessId = loadedCampaign.business_id;
-    const includeRequirements = loadedCampaign.status === "draft";
+    const descriptionOnly = status === "open";
 
-    const nextErrors = validateCampaignForm(values, includeRequirements);
+    const nextErrors = validateCampaignForm(values, !descriptionOnly);
     setErrors(nextErrors);
     setApiError("");
     setPublication(null);
     if (hasCampaignErrors(nextErrors)) return;
 
-    const input = campaignInputFromForm(values, includeRequirements);
+    const input = campaignInputFromForm(values, !descriptionOnly);
     if (!input) return;
 
     const controller = new AbortController();
     request.current?.abort();
     request.current = controller;
-    setSubmitting(requested);
+    setSubmitting(status === "draft" ? target : status);
     const started = readSession();
     let fresh: Session | null = null;
 
@@ -296,17 +290,19 @@ export default function EditCampaignPage() {
         setApiError("This account cannot edit a campaign for that business.");
         return;
       }
-      if (includeRequirements) {
+      if (status === "draft") {
         await verifyDraftForSave(existingId, businessId, fresh.accessToken, controller.signal);
-        if (!saveStillCurrent(controller.signal, fresh, existingId)) return;
+      } else if (status === "closed") {
+        await verifyCampaignStatusForSave(existingId, businessId, "closed", fresh.accessToken, controller.signal);
       }
+      if (!saveStillCurrent(controller.signal, fresh, existingId)) return;
 
       const campaign = await saveExistingCampaign({
         campaignId: existingId,
         input,
-        target: requested,
+        status,
+        publish: publishing,
         token: fresh.accessToken,
-        includeRequirements,
         signal: controller.signal,
       });
       if (!saveStillCurrent(controller.signal, fresh, existingId)) return;
@@ -314,17 +310,14 @@ export default function EditCampaignPage() {
         setApiError("The server did not update this campaign.");
         return;
       }
-      const nextCampaign = includeRequirements
-        ? campaign
-        : campaignKeepingLockedRequirements(loadedCampaign, campaign);
+      const nextCampaign = descriptionOnly
+        ? campaignKeepingLockedRequirements(loadedCampaign, campaign)
+        : campaign;
       remember(nextCampaign);
-      if (nextCampaign.status === "closed") return;
       if (nextCampaign.status !== requested) {
-        setApiError(partialMessage(
-          nextCampaign,
-          requested,
-          "The campaign status did not match the requested status.",
-        ));
+        setApiError(publishing
+          ? partialMessage(nextCampaign, "The campaign status did not match the requested status.")
+          : "This campaign changed. Refresh it from My Campaigns before editing again.");
         return;
       }
       const feedback = await publicationFor(nextCampaign, controller.signal);
@@ -342,12 +335,11 @@ export default function EditCampaignPage() {
       }
       if (error instanceof CampaignApiError && error.campaign?.campaign_id === existingId && error.campaign.business_id === businessId) {
         const kept = error.campaign;
-        const nextCampaign = includeRequirements
-          ? kept
-          : campaignKeepingLockedRequirements(loadedCampaign, kept);
+        const nextCampaign = descriptionOnly
+          ? campaignKeepingLockedRequirements(loadedCampaign, kept)
+          : kept;
         remember(nextCampaign);
-        if (nextCampaign.status === "closed") return;
-        setApiError(partialMessage(nextCampaign, requested, error.message));
+        setApiError(publishing ? partialMessage(nextCampaign, error.message) : failureMessage(error));
         return;
       }
       setApiError(failureMessage(error));
@@ -404,10 +396,12 @@ export default function EditCampaignPage() {
           </h1>
           <p className="mt-3 text-base">
             {published
-              ? "Update this open campaign. Saving keeps it open, and deliverable requirements stay locked."
-              : ready?.campaign.status === "draft"
-                ? "Update this saved draft, then save it or publish it. Saving and publishing update this campaign."
-                : "Drafts can be saved or published. An open campaign stays open when it is saved. Closed campaigns cannot be edited."}
+              ? "Update the description for this published campaign."
+              : ready?.campaign.status === "closed"
+                ? "Update this closed campaign. Saving keeps it closed, and it is not listed publicly."
+                : ready?.campaign.status === "draft"
+                  ? "Update this saved draft, then save it or publish it. Saving and publishing update this campaign."
+                  : "Drafts can be saved or published. A published campaign can only change its description. A closed campaign can be updated and stays closed."}
           </p>
         </div>
 
@@ -467,12 +461,6 @@ export default function EditCampaignPage() {
           </div>
         )}
 
-        {idIsValid && view.status === "closed" && (
-          <div className="mt-6">
-            <AppNotice tone="error" message="This campaign is closed, so it cannot be edited." />
-          </div>
-        )}
-
         {idIsValid && view.status === "error" && (
           <div className="mt-6 space-y-3">
             <AppNotice tone="error" message={view.message} />
@@ -491,9 +479,9 @@ export default function EditCampaignPage() {
         {seenKey === idKey && ready && ready.campaign.campaign_id === campaignId && (
           <>
             <p className="mt-6 text-sm">
-              {published
-                ? `This campaign belongs to ${ready.businessName}.`
-                : `This draft belongs to ${ready.businessName}.`}
+              {ready.campaign.status === "draft"
+                ? `This draft belongs to ${ready.businessName}.`
+                : `This campaign belongs to ${ready.businessName}.`}
             </p>
             <div className="mt-8">
               <CampaignForm
@@ -502,8 +490,9 @@ export default function EditCampaignPage() {
                 errors={errors}
                 counties={ready.counties}
                 submitting={submitting}
-                saveMode={published ? "open" : "draft"}
-                requirementsLocked={ready.campaign.status !== "draft"}
+                saveMode={ready.campaign.status}
+                fieldsLocked={published}
+                requirementsLocked={published}
                 requirementsCheck={requirementsCheck}
                 banner={apiError || publication?.success || publication?.notice || published ? banner : null}
                 onChange={(next) => {

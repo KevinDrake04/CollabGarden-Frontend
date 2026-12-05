@@ -25,6 +25,12 @@ function publicationFeedback(
       notice: null,
     };
   }
+  if (campaign.status === "closed") {
+    return {
+      success: `${name} was saved. It remains closed and is not listed publicly.`,
+      notice: null,
+    };
+  }
   if (campaign.status !== "open") {
     return {
       success: `${name} was saved with status ${campaign.status}.`,

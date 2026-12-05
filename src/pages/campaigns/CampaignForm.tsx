@@ -161,17 +161,34 @@ export function campaignToFormValues(campaign: Campaign): CampaignFormValues {
   };
 }
 
+export const publishedCampaignEditingNote =
+  "Published campaigns have restricted editing. Only the description can be changed. Title, offer type, schedule, counties, and deliverable requirements stay as published.";
+
 export function campaignInputFromForm(values: CampaignFormValues, includeRequirements: boolean): CampaignInput | null {
+  const description = values.description.trim();
+  // Open saves only persist the description. The other values are retained so
+  // the input stays complete, and campaignPatch drops them before the request.
+  if (!includeRequirements) {
+    if (!description) return null;
+    const offerType = isOfferType(values.offerType) ? values.offerType : "gifted";
+    return {
+      name: values.name.trim(),
+      description,
+      offer_type: offerType,
+      starts_on: values.startsOn,
+      ends_on: values.endsOn,
+      county_ids: [...values.countyIds],
+    };
+  }
   if (!isOfferType(values.offerType)) return null;
   const input: CampaignInput = {
     name: values.name.trim(),
-    description: values.description.trim(),
+    description,
     offer_type: values.offerType,
     starts_on: values.startsOn,
     ends_on: values.endsOn,
     county_ids: [...values.countyIds],
   };
-  if (!includeRequirements) return input;
   const requirements = toDeliverableRequirements(values.requirements);
   if (!requirements) return null;
   return { ...input, deliverable_requirements: requirements };
@@ -180,23 +197,23 @@ export function campaignInputFromForm(values: CampaignFormValues, includeRequire
 export function validateCampaignForm(values: CampaignFormValues, includeRequirements = true): CampaignFormErrors {
   const errors: CampaignFormErrors = {};
 
-  if (!values.name.trim()) errors.name = "Enter a campaign title.";
   if (!values.description.trim()) errors.description = "Enter a description.";
-  if (includeRequirements) {
-    if (values.requirements.length === 0) errors.requirements = "Add at least one deliverable requirement.";
-    const requirementRows: Record<string, RequirementRowErrors> = {};
-    for (const requirement of values.requirements) {
-      const row: RequirementRowErrors = {};
-      if (!isDeliverableType(requirement.deliverableType)) {
-        row.deliverableType = "Select Post, Story, or Reel.";
-      }
-      if (parseQuantity(requirement.quantity) == null) {
-        row.quantity = "Enter a positive whole number.";
-      }
-      if (row.deliverableType || row.quantity) requirementRows[requirement.key] = row;
+  // An open campaign can only change its description, so locked fields are not checked.
+  if (!includeRequirements) return errors;
+  if (!values.name.trim()) errors.name = "Enter a campaign title.";
+  if (values.requirements.length === 0) errors.requirements = "Add at least one deliverable requirement.";
+  const requirementRows: Record<string, RequirementRowErrors> = {};
+  for (const requirement of values.requirements) {
+    const row: RequirementRowErrors = {};
+    if (!isDeliverableType(requirement.deliverableType)) {
+      row.deliverableType = "Select Post, Story, or Reel.";
     }
-    if (Object.keys(requirementRows).length > 0) errors.requirementRows = requirementRows;
+    if (parseQuantity(requirement.quantity) == null) {
+      row.quantity = "Enter a positive whole number.";
+    }
+    if (row.deliverableType || row.quantity) requirementRows[requirement.key] = row;
   }
+  if (Object.keys(requirementRows).length > 0) errors.requirementRows = requirementRows;
   if (!values.offerType) errors.offerType = "Select an offer type.";
   else if (!isOfferType(values.offerType)) errors.offerType = "Select gifted, dining, or paid.";
   if (!values.startsOn) errors.startsOn = "Enter a start date.";
@@ -213,14 +230,16 @@ type CampaignFormProps = {
   values: CampaignFormValues;
   errors: CampaignFormErrors;
   counties: CampaignCounty[];
-  submitting: "draft" | "open" | null;
+  submitting: "draft" | "open" | "closed" | null;
   onChange: (values: CampaignFormValues) => void;
   onSaveDraft: () => void;
   onPublish: () => void;
   actionsDisabled?: boolean;
   requirementsLocked?: boolean;
+  fieldsLocked?: boolean;
+  showLockedNote?: boolean;
   requirementsCheck?: PublishedRequirementsCheck | null;
-  saveMode?: "draft" | "open";
+  saveMode?: "draft" | "open" | "closed";
   variant?: "plain" | "page";
   banner?: ReactNode;
 };
@@ -315,7 +334,7 @@ function RequirementFields({
               placeholder="Select a type"
               error={rowErrors?.deliverableType}
               disabled={disabled || locked}
-              required
+              required={!locked}
             />
             <AppInput
               label={`Quantity ${position}`}
@@ -326,7 +345,7 @@ function RequirementFields({
               placeholder={locked ? undefined : "1"}
               error={rowErrors?.quantity}
               disabled={disabled || locked}
-              required
+              required={!locked}
             />
             <AppButton
               type="button"
@@ -363,6 +382,7 @@ function DetailFields({
   values,
   errors,
   locked,
+  fieldsLocked,
   disabled,
   requirementsCheck,
   onChange,
@@ -373,6 +393,7 @@ function DetailFields({
   values: CampaignFormValues;
   errors: CampaignFormErrors;
   locked: boolean;
+  fieldsLocked: boolean;
   disabled: boolean;
   requirementsCheck?: PublishedRequirementsCheck | null;
   onChange: (patch: Partial<CampaignFormValues>) => void;
@@ -390,8 +411,8 @@ function DetailFields({
           onChange={(name) => onChange({ name })}
           placeholder="Spring tasting menu"
           error={errors.name}
-          disabled={disabled}
-          required
+          disabled={disabled || fieldsLocked}
+          required={!fieldsLocked}
         />
         <AppSelect
           label="Offer type"
@@ -402,8 +423,8 @@ function DetailFields({
           placeholder="Select an offer type"
           helper="Gifted, dining, or paid."
           error={errors.offerType}
-          disabled={disabled}
-          required
+          disabled={disabled || fieldsLocked}
+          required={!fieldsLocked}
         />
       </div>
 
@@ -444,6 +465,7 @@ function ScheduleFields({
   disabled: boolean;
   onChange: (patch: Partial<CampaignFormValues>) => void;
 }) {
+  const editable = !disabled;
   return (
     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
       <AppDateField
@@ -453,7 +475,7 @@ function ScheduleFields({
         onChange={(startsOn) => onChange({ startsOn })}
         error={errors.startsOn}
         disabled={disabled}
-        required
+        required={editable}
       />
       <AppDateField
         label="End date"
@@ -462,7 +484,7 @@ function ScheduleFields({
         onChange={(endsOn) => onChange({ endsOn })}
         error={errors.endsOn}
         disabled={disabled}
-        required
+        required={editable}
       />
     </div>
   );
@@ -476,27 +498,26 @@ function Actions({
   actionsDisabled,
   saveMode,
 }: {
-  submitting: "draft" | "open" | null;
+  submitting: "draft" | "open" | "closed" | null;
   onSaveDraft: () => void;
   onPublish: () => void;
   showHint: boolean;
   actionsDisabled: boolean;
-  saveMode: "draft" | "open";
+  saveMode: "draft" | "open" | "closed";
 }) {
   const busy = submitting !== null;
-  const openCampaign = saveMode === "open";
+  const draft = saveMode === "draft";
+  const hint = saveMode === "open"
+    ? "Saving updates the description and keeps this campaign open."
+    : saveMode === "closed"
+      ? "Saving updates this campaign and keeps it closed."
+      : "Save Draft keeps the offer unpublished. Publish sets the campaign status to open.";
 
   return (
     <div className="space-y-3" aria-busy={busy}>
-      {showHint && (
-        <p className="text-sm">
-          {openCampaign
-            ? "Saving keeps this campaign open. Deliverable requirements stay as they were published."
-            : "Save Draft keeps the offer unpublished. Publish sets the campaign status to open."}
-        </p>
-      )}
+      {showHint && <p className="text-sm">{hint}</p>}
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
-        {!openCampaign && (
+        {draft && (
           <AppButton
             type="button"
             variant="secondary"
@@ -513,9 +534,9 @@ function Actions({
           isDisabled={busy || actionsDisabled}
           onPress={onPublish}
         >
-          {openCampaign
-            ? (submitting === "open" ? "Saving..." : "Save changes")
-            : (submitting === "open" ? "Publishing..." : "Publish")}
+          {draft
+            ? (submitting === "open" ? "Publishing..." : "Publish")
+            : (busy ? "Saving..." : "Save changes")}
         </AppButton>
       </div>
     </div>
@@ -552,6 +573,8 @@ export default function CampaignForm({
   onPublish,
   actionsDisabled = false,
   requirementsLocked = false,
+  fieldsLocked = false,
+  showLockedNote = true,
   requirementsCheck,
   saveMode = "draft",
   variant = "plain",
@@ -559,6 +582,7 @@ export default function CampaignForm({
 }: CampaignFormProps) {
   const checkingRequirements = requirementsCheck?.status === "loading";
   const disabled = submitting !== null || checkingRequirements;
+  const requirementsAreLocked = requirementsLocked || fieldsLocked;
   const latest = useRef(values);
   latest.current = values;
 
@@ -574,13 +598,17 @@ export default function CampaignForm({
 
   function update(patch: Partial<CampaignFormValues>) {
     if (disabled) return;
-    const next = { ...latest.current, ...patch };
+    const allowed = fieldsLocked && patch.description !== undefined
+      ? { description: patch.description }
+      : patch;
+    if (fieldsLocked && allowed.description === undefined) return;
+    const next = { ...latest.current, ...allowed };
     latest.current = next;
     onChange(next);
   }
 
   function editRequirement(key: string, patch: Partial<DeliverableRequirementDraft>) {
-    if (requirementsLocked) return;
+    if (requirementsAreLocked) return;
     update({
       requirements: latest.current.requirements.map((item) => (
         item.key === key ? { ...item, ...patch } : item
@@ -589,22 +617,26 @@ export default function CampaignForm({
   }
 
   function removeRequirement(key: string) {
-    if (requirementsLocked) return;
+    if (requirementsAreLocked) return;
     update({
       requirements: latest.current.requirements.filter((item) => item.key !== key),
     });
   }
 
   function addRequirement() {
-    if (requirementsLocked) return;
+    if (requirementsAreLocked) return;
     update({ requirements: [...latest.current.requirements, blankRequirement()] });
   }
 
+  const lockedNote = fieldsLocked && showLockedNote
+    ? <AppNotice tone="info" message={publishedCampaignEditingNote} />
+    : null;
   const details = (
     <DetailFields
       values={values}
       errors={errors}
-      locked={requirementsLocked}
+      locked={requirementsAreLocked}
+      fieldsLocked={fieldsLocked}
       disabled={disabled}
       requirementsCheck={requirementsCheck}
       onChange={update}
@@ -613,13 +645,15 @@ export default function CampaignForm({
       onAddRequirement={addRequirement}
     />
   );
-  const schedule = <ScheduleFields values={values} errors={errors} disabled={disabled} onChange={update} />;
+  const schedule = (
+    <ScheduleFields values={values} errors={errors} disabled={disabled || fieldsLocked} onChange={update} />
+  );
   const countiesField = (
     <CountyField
       counties={counties}
       selected={values.countyIds}
       error={errors.countyIds}
-      disabled={disabled}
+      disabled={disabled || fieldsLocked}
       showLegend={variant !== "page"}
       labelId={variant === "page" ? "campaign-counties-label" : undefined}
       onChange={(countyIds) => update({ countyIds })}
@@ -639,6 +673,7 @@ export default function CampaignForm({
   if (variant === "page") {
     return (
       <div className="space-y-5">
+        {lockedNote}
         <section id="campaign-details" className={`${cardClass} space-y-4`}>
           <h2 className={headingClass}>Campaign details</h2>
           {details}
@@ -661,6 +696,7 @@ export default function CampaignForm({
 
   return (
     <div className="space-y-4">
+      {lockedNote}
       {details}
       {schedule}
       {countiesField}

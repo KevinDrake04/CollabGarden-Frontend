@@ -159,6 +159,7 @@ export function CampaignGrid({
             {row.map((campaign) => {
               const draft = campaign.status === "draft";
               const open = campaign.status === "open";
+              const closed = campaign.status === "closed";
               return (
                 <CampaignCard
                   key={campaign.campaign_id}
@@ -176,7 +177,7 @@ export function CampaignGrid({
                     status: campaign.status,
                     campaign: campaign.campaign_id,
                   }) : undefined}
-                  actions={(draft || open) && (
+                  actions={(draft || open || closed) && (
                     <>
                       <AppButton
                         variant="secondary"
