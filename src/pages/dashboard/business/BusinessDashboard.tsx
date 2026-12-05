@@ -33,7 +33,8 @@ import { BusinessApprovalNotice } from "./BusinessApprovalNotice";
 import { useBusinessCampaigns } from "./useBusinessCampaigns";
 import { DeliverableOverview } from "../shared/DeliverableOverview";
 import { countyLabel, dateLabel, requirementsLabel, statusLabel } from "../shared/campaignLabels";
-import { businessSearch, BusinessSwitcher, useBusinessNames, useSelectedBusiness } from "../shared/selectedBusiness";
+import { preferredStatus } from "../shared/deepLink";
+import { businessPath, businessSearch, BusinessSwitcher, useBusinessNames, useSelectedBusiness } from "../shared/selectedBusiness";
 import { useVisibleRefresh } from "../../../utils/useVisibleRefresh";
 import {
   AccountCheck,
@@ -75,6 +76,7 @@ export function CampaignGrid({
   selectedBusinessId,
   onClosed,
   preview = false,
+  activeCampaignId = null,
 }: {
   campaigns: Campaign[];
   counties: County[];
@@ -82,6 +84,7 @@ export function CampaignGrid({
   selectedBusinessId: number | null;
   onClosed: (campaign: Campaign) => void;
   preview?: boolean;
+  activeCampaignId?: number | null;
 }) {
   const navigate = useNavigate();
   const [pendingClose, setPendingClose] = useState<Campaign | null>(null);
@@ -167,6 +170,12 @@ export function CampaignGrid({
                   date={dateLabel(campaign)}
                   offer={campaign.offer_type}
                   note={requirementsLabel(campaign.deliverable_requirements)}
+                  anchorId={`campaign-${campaign.campaign_id}`}
+                  current={activeCampaignId === campaign.campaign_id}
+                  titleHref={preview ? businessPath("/dashboard/business/campaigns", selectedBusinessId, {
+                    status: campaign.status,
+                    campaign: campaign.campaign_id,
+                  }) : undefined}
                   actions={(draft || open) && (
                     <>
                       <AppButton
@@ -373,16 +382,19 @@ export default function BusinessDashboard() {
               <DashboardStatCard
                 label="Open campaigns"
                 value={openCount ?? "-"}
+                href={businessPath("/dashboard/business/campaigns", selected, { status: "open" })}
                 icon={<Megaphone size={20} aria-hidden="true" />}
               />
               <DashboardStatCard
                 label="Your campaigns"
                 value={campaignLoad.status === "ready" ? campaigns.length : "-"}
+                href={businessPath("/dashboard/business/campaigns", selected)}
                 icon={<List size={20} aria-hidden="true" />}
               />
               <DashboardStatCard
                 label="Submitted deliverables"
                 value={submittedCount ?? "-"}
+                href={businessPath("/dashboard/business/review", selected, { status: "submitted" })}
                 icon={<ClipboardList size={20} aria-hidden="true" />}
               />
             </div>
@@ -447,6 +459,18 @@ export default function BusinessDashboard() {
               actionLabel="Review deliverables"
               limit={3}
               priority={["submitted", "revision_requested", "draft", "approved"]}
+              campaignHref={(entry) => businessPath("/dashboard/business/review", selected, {
+                status: preferredStatus(
+                  entry.deliverables.map((deliverable) => deliverable.status),
+                  ["submitted", "revision_requested", "draft", "approved"],
+                ),
+                campaign: entry.campaign.campaign_id,
+              })}
+              deliverableHref={(entry, deliverable) => businessPath("/dashboard/business/review", selected, {
+                status: deliverable.status,
+                campaign: entry.campaign.campaign_id,
+                deliverable: deliverable.deliverable_id,
+              })}
             />
           </section>
         </div>

@@ -41,6 +41,20 @@ export function businessSearch(id: number | null) {
   return id == null ? "" : `?business=${id}`;
 }
 
+export function businessPath(
+  path: string,
+  businessId: number | null,
+  extras?: Record<string, string | number | null | undefined>,
+) {
+  const params = new URLSearchParams();
+  if (businessId != null) params.set("business", String(businessId));
+  for (const [key, value] of Object.entries(extras ?? {})) {
+    if (value != null && value !== "") params.set(key, String(value));
+  }
+  const query = params.toString();
+  return query ? `${path}?${query}` : path;
+}
+
 export function accountBusinessIds(session: Session, ownId?: number) {
   const ids = verifiedBusinessIds(session);
   if (ownId != null && !ids.includes(ownId)) ids.push(ownId);

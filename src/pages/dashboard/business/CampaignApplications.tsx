@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import {
   CampaignApiError,
   decideApplication,
@@ -14,6 +14,7 @@ import { expireSession, isCurrentSession, type Session } from "../../auth/sessio
 import { ApplicationStatusChip } from "../../campaigns/ApplicationStatus";
 import { useVisibleRefresh } from "../../../utils/useVisibleRefresh";
 import { textLinkClass } from "../shared/workspaceSession";
+import { profileReturnFromLocation } from "../../profiles/ProfileChrome";
 
 type Load<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; items: T[] };
 
@@ -26,6 +27,8 @@ function getErrorMessage(error: unknown, fallback: string, session: Session) {
 }
 
 export function CampaignApplications({ campaignId, session }: { campaignId: number; session: Session }) {
+  const location = useLocation();
+  const profileState = profileReturnFromLocation(location);
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
 
@@ -38,12 +41,29 @@ export function CampaignApplications({ campaignId, session }: { campaignId: numb
       <summary className="cg-focus flex w-fit cursor-pointer items-center gap-1.5 rounded-lg py-1 text-sm font-semibold text-[var(--cg-primary-dark)]">
         Applications and creators
       </summary>
-      {mounted && <CampaignApplicationPanel campaignId={campaignId} session={session} active={open} />}
+      {mounted && (
+        <CampaignApplicationPanel
+          campaignId={campaignId}
+          session={session}
+          active={open}
+          profileState={profileState}
+        />
+      )}
     </details>
   );
 }
 
-function CampaignApplicationPanel({ campaignId, session, active }: { campaignId: number; session: Session; active: boolean }) {
+function CampaignApplicationPanel({
+  campaignId,
+  session,
+  active,
+  profileState,
+}: {
+  campaignId: number;
+  session: Session;
+  active: boolean;
+  profileState?: { returnTo: string };
+}) {
   const [applications, setApplications] = useState<Load<CampaignApplication>>({ status: "loading" });
   const [creators, setCreators] = useState<Load<CampaignCreator>>({ status: "loading" });
   const [applicationAttempt, setApplicationAttempt] = useState(0);
@@ -187,7 +207,7 @@ function CampaignApplicationPanel({ campaignId, session, active }: { campaignId:
                 return (
                   <li key={application.application_id} className="space-y-3 rounded-xl border border-[var(--cg-border)] bg-[var(--cg-background)] px-3 py-2.5">
                     <div className="flex items-start gap-3">
-                      <Link to={`/creators/${application.creator_id}`} className={`min-w-0 flex-1 break-words ${textLinkClass}`}>
+                      <Link to={`/creators/${application.creator_id}`} state={profileState} className={`min-w-0 flex-1 break-words ${textLinkClass}`}>
                         {name}
                       </Link>
                       <div className="shrink-0" aria-live="polite"><ApplicationStatusChip status={application.status} /></div>
@@ -231,7 +251,7 @@ function CampaignApplicationPanel({ campaignId, session, active }: { campaignId:
               {creators.items.map((creator) => (
                 <li key={creator.creator_id} className="flex items-center gap-3">
                   <AppAvatar name={creator.display_name} imageUrl={creator.photo_url ?? undefined} size="sm" />
-                  <Link to={`/creators/${creator.creator_id}`} className={`min-w-0 break-words ${textLinkClass}`}>
+                  <Link to={`/creators/${creator.creator_id}`} state={profileState} className={`min-w-0 break-words ${textLinkClass}`}>
                     {creator.display_name}
                   </Link>
                 </li>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useSearchParams } from "react-router";
 import type { ApplicationStatus, Campaign, CampaignApplication } from "../../../api/campaigns";
 import { AppButton, AppNotice, DashboardEmptyState, LoadingSkeleton } from "../../../components";
 import {
@@ -8,6 +8,7 @@ import {
   useCreatorApplications,
 } from "../../campaigns/CreatorApplications";
 import { OpportunityList, useOpportunities } from "../../campaigns/OpportunityList";
+import { parsePositiveId, useScrollToId } from "../shared/deepLink";
 import { CategoryTabs } from "../shared/CategoryTabs";
 import {
   AccountCheck,
@@ -38,13 +39,27 @@ export default function CreatorOpportunitiesPage() {
   const ready = accountState === "ready" && session?.role === "creator";
   const applications = useCreatorApplications(ready ? session : null);
   const { load: opportunities, retry: retryOpportunities } = useOpportunities(ready);
-  const [category, setCategory] = useState<OpportunityCategory>("available");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requested = searchParams.get("status");
+  const category: OpportunityCategory = categories.some((tab) => tab.id === requested)
+    ? requested as OpportunityCategory
+    : "available";
+  const applicationId = parsePositiveId(searchParams.get("application"));
+
+  function selectCategory(next: OpportunityCategory) {
+    const params = new URLSearchParams(searchParams);
+    if (next === "available") params.delete("status");
+    else params.set("status", next);
+    params.delete("application");
+    setSearchParams(params, { replace: true });
+  }
   const items = applications.load.status === "ready" ? applications.load.items : [];
   const campaigns = opportunities.status === "ready" ? opportunities.campaigns : [];
   const appliedIds = new Set(items.map((item) => item.campaign_id));
   // Open campaigns from the existing list, excluding any the creator already applied to.
   const available = campaigns.filter((campaign) => campaign.status === "open" && !appliedIds.has(campaign.campaign_id));
   const showCategories = ready && applications.load.status === "ready" && opportunities.status !== "loading";
+  useScrollToId(applicationId == null ? null : `application-${applicationId}`, showCategories);
   const statusTab = applicationTabs.find((tab) => tab.id === category);
   const statusCampaigns = statusTab ? campaignsForStatus(campaigns, items, statusTab.id) : [];
   const statusHistory = statusTab ? historyForStatus(campaigns, items, statusTab.id) : [];
@@ -115,7 +130,7 @@ export default function CreatorOpportunitiesPage() {
             attention: tab.attention,
           }))}
           selected={category}
-          onSelect={setCategory}
+          onSelect={selectCategory}
         >
           {category === "available" && (opportunityError ?? (
             available.length === 0 ? (
@@ -127,6 +142,7 @@ export default function CreatorOpportunitiesPage() {
                 counties={opportunities.counties}
                 session={session}
                 applications={applications}
+                currentApplicationId={applicationId}
               />
             )
           ))}
@@ -142,6 +158,7 @@ export default function CreatorOpportunitiesPage() {
                   counties={opportunities.counties}
                   session={session}
                   applications={applications}
+                  currentApplicationId={applicationId}
                 />
               )}
               {statusHistory.length > 0 && <CreatorApplicationHistory items={statusHistory} />}

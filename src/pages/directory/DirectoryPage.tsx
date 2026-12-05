@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useNavigationType } from "react-router";
+import { Pagination } from "@heroui/react";
 import { ArrowUpRight, Copy, MapPin, RotateCw } from "lucide-react";
 import {
   AppAvatar,
@@ -28,7 +29,12 @@ import { useLiveSession, useVerifiedAccount } from "../auth/session";
 import { CreatorApplicationFeedback, useCreatorApplications } from "../campaigns/CreatorApplications";
 import { OpportunityList, useOpportunities } from "../campaigns/OpportunityList";
 import { countyLabel } from "../dashboard/shared/campaignLabels";
+import { profileReturnFromLocation } from "../profiles/ProfileChrome";
 import CountyFilter from "./CountyFilter";
+
+// Business, creator, and open-campaign endpoints return the full collection.
+// None of them accept a page or limit, so paging is applied after search and county filters.
+const PAGE_SIZE = 12;
 
 type DiscoverKind = DirectoryType | "campaign";
 
@@ -60,6 +66,16 @@ function readFilters(search: string): Filters {
 
 function sameCounties(left: string[], right: string[]) {
   return left.length === right.length && left.every((name, index) => name === right[index]);
+}
+
+function readPage(value: string | null) {
+  if (!value || !/^[1-9]\d*$/.test(value)) return 1;
+  const page = Number(value);
+  return Number.isSafeInteger(page) ? page : 1;
+}
+
+function pageCount(total: number) {
+  return Math.max(1, Math.ceil(total / PAGE_SIZE));
 }
 
 function sameFilters(left: Filters, right: Filters) {
@@ -156,7 +172,7 @@ function DirectoryCard({ entry }: { entry: DirectoryEntry }) {
   return (
     <Link
       to={profilePath(entry)}
-      state={{ discoverFrom: `${location.pathname}${location.search}${location.hash}` }}
+      state={profileReturnFromLocation(location)}
       className="group flex h-full min-w-0 items-center gap-3 rounded-2xl border border-[var(--cg-border)] bg-white p-3.5 text-[var(--cg-text)] no-underline shadow-sm transition hover:border-[var(--cg-accent)] hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--cg-primary)]"
     >
       <AppAvatar name={entry.name} imageUrl={entry.imageUrl} size="md" />
@@ -178,6 +194,8 @@ export default function DirectoryPage() {
   const navigate = useNavigate();
   const navigationType = useNavigationType();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const summaryRef = useRef<HTMLParagraphElement>(null);
+  const pageIntent = useRef(false);
   const focusHeading = state?.focusDirectoryHeading === true;
   const filterState = focusHeading ? undefined : state;
   const filters = useMemo(() => readFilters(search), [search]);
@@ -285,7 +303,19 @@ export default function DirectoryPage() {
     wroteFilters.current = true;
     replacingSearch.current = kind === "search";
     const params = writeFilterParams(changes, new URLSearchParams(search));
+    params.delete("page");
     navigate({ search: params.toString(), hash }, { replace, state: filterState });
+  }
+
+  function showPage(next: number) {
+    const pages = pageCount(resultCount);
+    const safe = Math.min(Math.max(1, next), pages);
+    if (safe === page) return;
+    pageIntent.current = true;
+    const params = new URLSearchParams(search);
+    if (safe <= 1) params.delete("page");
+    else params.set("page", String(safe));
+    navigate({ search: params.toString(), hash }, { state: filterState });
   }
 
   function clearFilters() {
@@ -297,6 +327,9 @@ export default function DirectoryPage() {
       { ...filters, query: filters.query.trim() },
       new URLSearchParams(),
     );
+    if (readPage(search ? new URLSearchParams(search).get("page") : null) > 1) {
+      params.set("page", String(readPage(new URLSearchParams(search).get("page"))));
+    }
     const url = new URL(window.location.pathname, window.location.origin);
     url.search = params.toString();
 
@@ -340,6 +373,14 @@ export default function DirectoryPage() {
     ? !loading && !error && hasCounty && campaignsInCounty.length === 0
     : hasCounty && result.entries?.length === 0;
   const resultCount = showingCampaigns ? visibleCampaigns.length : entries.length;
+  const requestedPage = readPage(new URLSearchParams(search).get("page"));
+  const pages = pageCount(resultCount);
+  const page = loading || error ? requestedPage : Math.min(requestedPage, pages);
+  const pageStart = (page - 1) * PAGE_SIZE;
+  const pageEntries = entries.slice(pageStart, pageStart + PAGE_SIZE);
+  const pageCampaigns = visibleCampaigns.slice(pageStart, pageStart + PAGE_SIZE);
+  const rangeStart = resultCount === 0 ? 0 : pageStart + 1;
+  const rangeEnd = Math.min(resultCount, pageStart + PAGE_SIZE);
   const place = emptyCountyPlace(filters.counties);
   const [itemName, pluralName] = discoverNames[type];
   const countLabel = resultCount === 1 ? itemName : pluralName;
@@ -356,6 +397,24 @@ export default function DirectoryPage() {
   );
 
   const resultSummary = `Loading ${pluralName}...`;
+
+  useEffect(() => {
+    if (loading || error) return;
+    const current = new URLSearchParams(search).get("page");
+    const wanted = page <= 1 ? null : String(page);
+    if ((current ?? null) === wanted) return;
+    const params = new URLSearchParams(search);
+    if (wanted == null) params.delete("page");
+    else params.set("page", wanted);
+    navigate({ search: params.toString(), hash }, { replace: true, state: filterState });
+  }, [loading, error, page, search, hash, filterState, navigate]);
+
+  useEffect(() => {
+    if (!pageIntent.current) return;
+    pageIntent.current = false;
+    summaryRef.current?.focus({ preventScroll: true });
+    summaryRef.current?.scrollIntoView({ block: "nearest" });
+  }, [search]);
 
   return (
     <div className="flex-1">
@@ -422,10 +481,23 @@ export default function DirectoryPage() {
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 lg:justify-start">
         {!error && (
-          <p className="text-sm text-[var(--cg-muted)]" aria-live="polite" role={loading ? "status" : undefined}>
-            {loading ? resultSummary : (
+          <p
+            ref={summaryRef}
+            tabIndex={-1}
+            className="cg-focus scroll-mt-24 rounded-sm text-sm text-[var(--cg-muted)]"
+            aria-live="polite"
+            role={loading ? "status" : undefined}
+          >
+            {loading ? resultSummary : resultCount === 0 ? (
               <>
                 <span className="font-semibold text-[var(--cg-primary-dark)]">{resultCount}</span>
+                {` ${countLabel}${countPlace(filters.counties)}`}
+              </>
+            ) : (
+              <>
+                <span className="font-semibold text-[var(--cg-primary-dark)]">
+                  {`Showing ${rangeStart}-${rangeEnd} of ${resultCount}`}
+                </span>
                 {` ${countLabel}${countPlace(filters.counties)}`}
               </>
             )}
@@ -535,7 +607,7 @@ export default function DirectoryPage() {
               </Link>
             )}
             <OpportunityList
-              campaigns={visibleCampaigns}
+              campaigns={pageCampaigns}
               businesses={loadedCampaigns?.businesses ?? []}
               counties={loadedCampaigns?.counties ?? []}
               session={creator}
@@ -565,8 +637,35 @@ export default function DirectoryPage() {
         />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
-          {entries.map((entry) => <DirectoryCard key={entry.id} entry={entry} />)}
+          {pageEntries.map((entry) => <DirectoryCard key={entry.id} entry={entry} />)}
         </div>
+      )}
+      {!loading && !error && pages > 1 && (
+        <Pagination aria-label="Results pages" className="mt-5">
+          <Pagination.Summary>{`Page ${page} of ${pages}`}</Pagination.Summary>
+          <Pagination.Content>
+            <Pagination.Item>
+              <Pagination.Previous
+                isDisabled={page <= 1}
+                aria-label={page > 1 ? `Previous page, page ${page - 1}` : "Previous page"}
+                onPress={() => showPage(page - 1)}
+              >
+                <Pagination.PreviousIcon />
+                <span>Previous</span>
+              </Pagination.Previous>
+            </Pagination.Item>
+            <Pagination.Item>
+              <Pagination.Next
+                isDisabled={page >= pages}
+                aria-label={page < pages ? `Next page, page ${page + 1}` : "Next page"}
+                onPress={() => showPage(page + 1)}
+              >
+                <span>Next</span>
+                <Pagination.NextIcon />
+              </Pagination.Next>
+            </Pagination.Item>
+          </Pagination.Content>
+        </Pagination>
       )}
       </div>
       </div>

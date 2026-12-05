@@ -82,6 +82,7 @@ import {
   type Session,
 } from "../auth/session";
 import { AdminMessages } from "./AdminMessages";
+import { profileReturnFromLocation } from "../profiles/ProfileChrome";
 import { useAdminData, type Resource } from "./useAdminData";
 import { useVisibleRefresh } from "../../utils/useVisibleRefresh";
 
@@ -577,6 +578,7 @@ export default function AdminDashboardPage() {
         detail={`${accountTypeLabel(account.account_type)} · Account ${account.account_id}`}
         status={account.status}
         profileHref={profilePath}
+        profileState={profileReturnFromLocation(location)}
         imageUrl={accountImage(account, data.businesses)}
         actions={accountActions(account)}
       />

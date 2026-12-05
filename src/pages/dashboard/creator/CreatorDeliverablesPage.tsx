@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
-import { Link } from "react-router";
-import { Chip, Modal } from "@heroui/react";
+import { Link, useSearchParams } from "react-router";
+import { Accordion, Chip, Modal } from "@heroui/react";
 import { RotateCw, X } from "lucide-react";
 import {
   AppButton,
@@ -32,6 +32,8 @@ import {
   type DeliverableWrite,
 } from "../../../api/collaborations";
 import { isCurrentSession, roleHome } from "../../auth/session";
+import { requirementsLabel } from "../shared/campaignLabels";
+import { parsePositiveId, useScrollToId } from "../shared/deepLink";
 import { CategoryTabs } from "../shared/CategoryTabs";
 import { DeliverableFeedback } from "../shared/DeliverableFeedback";
 import { clearSessionIfUnauthorized, useRoleWorkspace } from "../shared/useRoleWorkspace";
@@ -465,6 +467,11 @@ function CreatorWorkspace({
                     {entry.campaign.description && (
                       <p className="mt-1 text-sm leading-6 wrap-anywhere text-[var(--cg-muted)]">{entry.campaign.description}</p>
                     )}
+                    {requirementsLabel(entry.campaign.deliverable_requirements) && (
+                      <p className="mt-1 text-sm wrap-anywhere text-[var(--cg-text)]">
+                        <span className="font-medium">Needs</span> {requirementsLabel(entry.campaign.deliverable_requirements)}
+                      </p>
+                    )}
                   </div>
                   <Chip size="sm" variant="soft" color={campaignStatus.color} className="shrink-0">
                     {campaignStatus.label}
@@ -553,6 +560,20 @@ function deliverablesForStatus(workspace: CollaborationWorkspace, status: Delive
   });
 }
 
+function groupsForStatus(workspace: CollaborationWorkspace, status: DeliverableTab) {
+  return workspace.access.flatMap((entry) => {
+    if (entry.error) return [];
+    const deliverables = entry.deliverables.filter((deliverable) => deliverable.status === status);
+    if (deliverables.length === 0) return [];
+    return [{
+      id: entry.campaign.campaign_id,
+      name: entry.campaign.name.trim() || `Campaign #${entry.campaign.campaign_id}`,
+      requirements: requirementsLabel(entry.campaign.deliverable_requirements),
+      rows: deliverables.map((deliverable) => ({ deliverable, campaignName: entry.campaign.name })),
+    }];
+  });
+}
+
 function StatusGroups({
   workspace,
   pending,
@@ -564,20 +585,58 @@ function StatusGroups({
   onEdit: (deliverable: Deliverable) => void;
   onSubmit: (deliverable: Deliverable) => void;
 }) {
-  const [selected, setSelected] = useState<DeliverableTab>(
-    deliverablesForStatus(workspace, "revision_requested").length > 0 ? "revision_requested" : "draft",
-  );
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requested = searchParams.get("status");
+  const requestedStatus = deliverableTabs.some((tab) => tab.id === requested) ? requested as DeliverableTab : null;
+  const deliverableId = parsePositiveId(searchParams.get("deliverable"));
+  const campaignId = parsePositiveId(searchParams.get("campaign"));
+  const matchedStatus = deliverableId == null
+    ? null
+    : deliverableTabs.find((tab) => deliverablesForStatus(workspace, tab.id)
+      .some((row) => row.deliverable.deliverable_id === deliverableId))?.id ?? null;
+  const selected: DeliverableTab = matchedStatus
+    ?? requestedStatus
+    ?? (deliverablesForStatus(workspace, "revision_requested").length > 0 ? "revision_requested" : "draft");
+  const targetCampaignId = deliverableId == null
+    ? campaignId
+    : workspace.access.find((entry) => entry.deliverables.some((item) => item.deliverable_id === deliverableId))
+      ?.campaign.campaign_id ?? campaignId;
+
+  function selectStatus(next: DeliverableTab) {
+    const params = new URLSearchParams(searchParams);
+    params.set("status", next);
+    params.delete("deliverable");
+    params.delete("campaign");
+    setSearchParams(params, { replace: true });
+  }
   const current = deliverableTabs.find((tab) => tab.id === selected) ?? deliverableTabs[0];
   const rows = deliverablesForStatus(workspace, current.id);
+  const groups = groupsForStatus(workspace, current.id);
   const revisionRows = deliverablesForStatus(workspace, "revision_requested");
+  const expandedCampaigns = targetCampaignId != null && groups.some((group) => group.id === targetCampaignId)
+    ? groups.filter((group) => group.id === targetCampaignId)
+    : groups;
+  useScrollToId(
+    deliverableId != null
+      ? `deliverable-${deliverableId}`
+      : targetCampaignId != null ? `campaign-${targetCampaignId}` : null,
+    groups.length > 0 || revisionRows.length > 0,
+  );
 
-  function renderRow({ deliverable, campaignName }: { deliverable: Deliverable; campaignName: string }) {
+  function renderRow({ deliverable, campaignName }: { deliverable: Deliverable; campaignName: string }, anchor = true) {
     const reason = draftSubmitBlockReason(deliverable.status);
     const submitting = pending?.action === "submit" && pending.id === deliverable.deliverable_id;
     const resubmit = deliverable.status === "revision_requested";
+    const targeted = deliverable.deliverable_id === deliverableId;
     return (
-      <DeliverableCard
+      <div
         key={deliverable.deliverable_id}
+        id={anchor ? `deliverable-${deliverable.deliverable_id}` : undefined}
+        tabIndex={anchor ? -1 : undefined}
+        aria-label={anchor ? deliverable.title : undefined}
+        className={`scroll-mt-24 rounded-2xl ${targeted ? "ring-2 ring-[var(--cg-primary)] ring-offset-2" : ""}`}
+      >
+      <DeliverableCard
         deliverable={toDeliverableSummary(
           deliverable,
           campaignName,
@@ -607,6 +666,7 @@ function StatusGroups({
           </div>
         )}
       </DeliverableCard>
+      </div>
     );
   }
 
@@ -621,7 +681,7 @@ function StatusGroups({
       )}
       {selected !== "revision_requested" && revisionRows.length > 0 && (
         <div className="flex flex-col gap-3" aria-live="polite">
-          {revisionRows.map((row) => renderRow(row))}
+          {revisionRows.map((row) => renderRow(row, false))}
         </div>
       )}
       <CategoryTabs
@@ -633,7 +693,7 @@ function StatusGroups({
           attention: tab.attention,
         }))}
         selected={selected}
-        onSelect={setSelected}
+        onSelect={selectStatus}
       >
         {current.id === "revision_requested" && rows.length > 0 && (
           <p className="mb-3 text-sm text-[var(--cg-muted)]">
@@ -643,9 +703,39 @@ function StatusGroups({
         {rows.length === 0 ? (
           <p className="text-sm">{current.empty}</p>
         ) : (
-          <div className="flex flex-col gap-3">
-            {rows.map((row) => renderRow(row))}
-          </div>
+          <Accordion
+            key={`${current.id}:${targetCampaignId ?? "all"}`}
+            className="cg-campaign-accordion"
+            allowsMultipleExpanded
+            defaultExpandedKeys={expandedCampaigns.map((group) => String(group.id))}
+          >
+            {groups.map((group) => (
+              <Accordion.Item key={group.id} id={String(group.id)}>
+                <Accordion.Heading>
+                  <Accordion.Trigger className="min-w-0 items-start gap-3">
+                    <span className="min-w-0 flex-1 text-left">
+                      <span className="block wrap-anywhere text-base font-semibold text-[var(--cg-text)]">{group.name}</span>
+                      <span className="mt-1 block text-sm font-normal text-[var(--cg-muted)]">
+                        {`${group.rows.length} ${group.rows.length === 1 ? "deliverable" : "deliverables"}`}
+                      </span>
+                    </span>
+                    <Accordion.Indicator />
+                  </Accordion.Trigger>
+                </Accordion.Heading>
+                <Accordion.Panel>
+                  <Accordion.Body className="flex flex-col gap-3 px-3 pb-3 text-[var(--cg-text)]">
+                    <div id={`campaign-${group.id}`} tabIndex={-1} aria-label={group.name} className="scroll-mt-24" />
+                    {group.requirements && (
+                      <p className="text-sm text-[var(--cg-text)]">
+                        <span className="font-medium">Needs</span> {group.requirements}
+                      </p>
+                    )}
+                    {group.rows.map((row) => renderRow(row))}
+                  </Accordion.Body>
+                </Accordion.Panel>
+              </Accordion.Item>
+            ))}
+          </Accordion>
         )}
       </CategoryTabs>
     </div>

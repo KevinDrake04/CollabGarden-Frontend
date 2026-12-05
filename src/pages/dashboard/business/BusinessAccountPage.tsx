@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { Chip } from "@heroui/react";
 import { Pencil } from "lucide-react";
 import { AppAvatar, AppButton, AppNotice } from "../../../components";
@@ -16,6 +16,7 @@ import { expireSession, isCurrentSession, type Session } from "../../auth/sessio
 import { loadOwnProfile, publishOwnProfile, readCachedOwnProfile } from "../../auth/workspaceProfile";
 import { countyLabel } from "../shared/campaignLabels";
 import { accountBusinessIds, BusinessSwitcher, useBusinessNames, useSelectedBusiness } from "../shared/selectedBusiness";
+import { profileReturnFromLocation } from "../../profiles/ProfileChrome";
 import { BusinessProfileForm } from "./BusinessProfileForm";
 import { useProfileSave } from "../shared/useProfileSave";
 import { useVisibleRefresh } from "../../../utils/useVisibleRefresh";
@@ -55,6 +56,7 @@ export default function BusinessAccountPage() {
 }
 
 function BusinessAccount({ session }: { session: Session }) {
+  const location = useLocation();
   const token = session.accessToken;
   const [own, setOwn] = useState<BusinessProfile | null | undefined>(() => readCachedOwnProfile(session, "business") ?? undefined);
   const [counties, setCounties] = useState(() => readCounties()?.value ?? []);
@@ -262,7 +264,7 @@ function BusinessAccount({ session }: { session: Session }) {
                 {countyIds.length > 0 && <AccountField label="Counties">{countyLabel(countyIds, counties)}</AccountField>}
                 {listedProfile && (
                   <AccountField label="Public profile">
-                    <Link to={`/businesses/${listedProfile.business_id}`} className={textLinkClass}>
+                    <Link to={`/businesses/${listedProfile.business_id}`} state={profileReturnFromLocation(location)} className={textLinkClass}>
                       View profile
                     </Link>
                   </AccountField>

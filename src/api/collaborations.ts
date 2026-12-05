@@ -46,7 +46,9 @@ export type DeliverableWrite = {
   attachments: { attachment_type: AttachmentType; url: string }[];
 };
 
-type WorkspaceCampaign = Pick<Campaign, "campaign_id" | "name" | "description"> & { status: Campaign["status"] | null };
+type WorkspaceCampaign = Pick<Campaign, "campaign_id" | "name" | "description" | "deliverable_requirements"> & {
+  status: Campaign["status"] | null;
+};
 
 export type CampaignAccess = {
   campaign: WorkspaceCampaign;

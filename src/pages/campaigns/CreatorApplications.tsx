@@ -366,6 +366,14 @@ function applicationsByStatus(items: CampaignApplication[], statuses: readonly A
   return statuses.flatMap((status) => items.filter((item) => item.status === status));
 }
 
+export function applicationPath(item: Pick<CampaignApplication, "status" | "application_id">) {
+  const params = new URLSearchParams({
+    status: item.status,
+    application: String(item.application_id),
+  });
+  return `/dashboard/creator/opportunities?${params}`;
+}
+
 function ApplicationRow({ item }: { item: CampaignApplication }) {
   return (
     <>
@@ -384,8 +392,14 @@ function ApplicationCards({ items, dense = false }: { items: CampaignApplication
     return (
       <ul className="divide-y divide-[var(--cg-border)] overflow-hidden rounded-2xl border border-[var(--cg-border)] bg-white">
         {items.map((item) => (
-          <li key={item.application_id} className="flex items-start gap-3 px-4 py-3">
-            <ApplicationRow item={item} />
+          <li key={item.application_id}>
+            <Link
+              to={applicationPath(item)}
+              id={`application-${item.application_id}`}
+              className="cg-focus flex items-start gap-3 px-4 py-3 text-inherit no-underline hover:bg-[var(--cg-background)]"
+            >
+              <ApplicationRow item={item} />
+            </Link>
           </li>
         ))}
       </ul>
@@ -395,8 +409,14 @@ function ApplicationCards({ items, dense = false }: { items: CampaignApplication
   return (
     <ul className="grid gap-3 md:grid-cols-2">
       {items.map((item) => (
-        <li key={item.application_id} className="flex min-w-0 items-start gap-3 rounded-2xl border border-[var(--cg-border)] bg-white p-4">
-          <ApplicationRow item={item} />
+        <li key={item.application_id} className="min-w-0 rounded-2xl border border-[var(--cg-border)] bg-white">
+          <Link
+            to={applicationPath(item)}
+            id={`application-${item.application_id}`}
+            className="cg-focus flex items-start gap-3 rounded-2xl p-4 text-inherit no-underline hover:bg-[var(--cg-background)]"
+          >
+            <ApplicationRow item={item} />
+          </Link>
         </li>
       ))}
     </ul>

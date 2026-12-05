@@ -38,31 +38,99 @@ export function ProfilePage({ children }: { children: ReactNode }) {
   );
 }
 
-// Only a same-app Discover URL from the previous navigation is trusted.
-// A direct profile visit has no state and uses the caller's fallback.
-function discoverReturnPath(state: unknown, fallback: string) {
-  if (!state || typeof state !== "object" || !("discoverFrom" in state)) return fallback;
-  const candidate = state.discoverFrom;
-  if (typeof candidate !== "string" || candidate.length > 2048) return fallback;
-  if (!candidate.startsWith("/discover") || candidate.startsWith("//")) return fallback;
-  if (candidate.includes("\\") || candidate.includes("://")) return fallback;
-  const path = candidate.split(/[?#]/, 1)[0];
-  return path === "/discover" ? candidate : fallback;
+const profileReturnPaths = new Set([
+  "/",
+  "/discover",
+  "/campaigns",
+  "/campaigns/new",
+  "/dashboard/creator",
+  "/dashboard/creator/opportunities",
+  "/dashboard/creator/deliverables",
+  "/dashboard/creator/account",
+  "/dashboard/business",
+  "/dashboard/business/campaigns",
+  "/dashboard/business/review",
+  "/dashboard/business/account",
+  "/dashboard/admin",
+  "/dashboard/admin/approvals",
+  "/dashboard/admin/accounts",
+  "/dashboard/admin/founding-members",
+  "/dashboard/admin/campaigns",
+  "/dashboard/admin/messages",
+]);
+
+function allowedProfileReturn(pathname: string) {
+  return profileReturnPaths.has(pathname) || /^\/campaigns\/\d+\/edit$/.test(pathname);
+}
+
+// Trust only an explicit same-app return path. A direct profile visit has no
+// state and uses the caller's fallback, which is Discover.
+export function profileReturnPath(candidate: unknown) {
+  if (typeof candidate !== "string" || candidate.length === 0 || candidate.length > 2048) return null;
+  if (!candidate.startsWith("/") || candidate.startsWith("//")) return null;
+  if (candidate.includes("\\") || candidate.includes("://")) return null;
+  if (/[\u0000-\u001F\u007F]/.test(candidate)) return null;
+  let url: URL;
+  try {
+    url = new URL(candidate, "http://collabgarden.local");
+  } catch {
+    return null;
+  }
+  if (url.origin !== "http://collabgarden.local" || url.username || url.password) return null;
+  if (!url.pathname.startsWith("/") || url.pathname.includes("//") || url.pathname.includes("..") || url.pathname.includes("%")) {
+    return null;
+  }
+  if (!allowedProfileReturn(url.pathname)) return null;
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+function returnCandidate(state: unknown) {
+  if (!state || typeof state !== "object") return null;
+  if ("returnTo" in state) return profileReturnPath(state.returnTo);
+  if ("discoverFrom" in state) return profileReturnPath(state.discoverFrom);
+  return null;
+}
+
+export function profileReturnState(path: string) {
+  const safe = profileReturnPath(path);
+  return safe ? { returnTo: safe } : undefined;
+}
+
+export function profileReturnFromLocation(location: { pathname: string; search: string; hash: string }) {
+  return profileReturnState(`${location.pathname}${location.search}${location.hash}`);
 }
 
 export function useDiscoverReturn(fallback: string) {
   const { state } = useLocation();
-  return discoverReturnPath(state, fallback);
+  return returnCandidate(state) ?? fallback;
+}
+
+export function profileReturnLabel(to: string) {
+  const path = to.split(/[?#]/, 1)[0];
+  if (path === "/") return "Back to home";
+  if (path === "/discover") return "Back to Discover";
+  if (path === "/campaigns") return "Back to campaigns";
+  if (path === "/campaigns/new" || /^\/campaigns\/\d+\/edit$/.test(path)) return "Back to campaign";
+  if (path === "/dashboard/creator") return "Back to dashboard";
+  if (path === "/dashboard/creator/opportunities") return "Back to opportunities";
+  if (path === "/dashboard/creator/deliverables") return "Back to deliverables";
+  if (path === "/dashboard/creator/account") return "Back to account";
+  if (path === "/dashboard/business") return "Back to dashboard";
+  if (path === "/dashboard/business/campaigns") return "Back to campaigns";
+  if (path === "/dashboard/business/review") return "Back to review";
+  if (path === "/dashboard/business/account") return "Back to account";
+  if (path.startsWith("/dashboard/admin")) return "Back to admin";
+  return "Back";
 }
 
 export function BackToDiscover({ to }: { to: string }) {
   return (
     <Link
       to={to}
-      className="inline-flex w-fit items-center gap-1.5 text-sm font-semibold text-[var(--cg-primary-dark)] no-underline"
+      className="cg-focus inline-flex w-fit items-center gap-1.5 rounded-sm text-sm font-semibold text-[var(--cg-primary-dark)] no-underline"
     >
       <ArrowLeft size={16} aria-hidden="true" />
-      Back to Discover
+      {profileReturnLabel(to)}
     </Link>
   );
 }

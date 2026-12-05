@@ -50,20 +50,21 @@ export interface DashboardStatCardProps {
   label: string;
   value: string | number;
   icon?: ReactNode;
+  href?: string;
 }
 
 export function DashboardStatCard({
   label,
   value,
   icon,
+  href,
 }: DashboardStatCardProps) {
   const compactValue = typeof value === "number" || String(value).length <= 4;
   const valueClass = compactValue
     ? "text-2xl leading-none font-bold tracking-tight text-[var(--cg-primary-dark)] tabular-nums"
     : "text-lg font-semibold text-[var(--cg-text)]";
-
-  return (
-    <Card className={`${cardClass} flex h-full flex-row items-center gap-3 shadow-sm`}>
+  const body = (
+    <>
       {icon && (
         <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--cg-background)] text-[var(--cg-primary)]">
           {icon}
@@ -73,6 +74,21 @@ export function DashboardStatCard({
         <div className={valueClass}>{value}</div>
         <div className="text-sm font-medium text-[var(--cg-muted)]">{label}</div>
       </div>
+    </>
+  );
+  if (href) {
+    return (
+      <Link
+        to={href}
+        className={`${cardClass} cg-focus flex h-full flex-row items-center gap-3 text-inherit no-underline shadow-sm hover:border-[var(--cg-accent)]`}
+      >
+        {body}
+      </Link>
+    );
+  }
+  return (
+    <Card className={`${cardClass} flex h-full flex-row items-center gap-3 shadow-sm`}>
+      {body}
     </Card>
   );
 }
@@ -117,6 +133,9 @@ export interface CampaignCardProps {
   onAction?: () => void;
   actions?: ReactNode;
   aligned?: boolean;
+  titleHref?: string;
+  anchorId?: string;
+  current?: boolean;
   children?: ReactNode;
 }
 
@@ -133,6 +152,9 @@ export function CampaignCard({
   onAction,
   actions,
   aligned = false,
+  titleHref,
+  anchorId,
+  current = false,
   children,
 }: CampaignCardProps) {
   const facts = (note || location || date || offer || budget) && (
@@ -158,7 +180,13 @@ export function CampaignCard({
   const body = (
     <>
       <div className="row-start-1 flex items-start gap-3">
-        <strong className="min-w-0 flex-1 text-lg leading-snug font-semibold text-[var(--cg-text)]">{title}</strong>
+        <strong className="min-w-0 flex-1 text-lg leading-snug font-semibold text-[var(--cg-text)]">
+          {titleHref ? (
+            <Link to={titleHref} className="cg-focus rounded-sm text-inherit no-underline hover:underline">
+              {title}
+            </Link>
+          ) : title}
+        </strong>
         <Chip size="sm" variant="soft" color={statusColor[status]} className="shrink-0">
           {status}
         </Chip>
@@ -169,10 +197,14 @@ export function CampaignCard({
     </>
   );
 
+  const marker = anchorId
+    ? { id: anchorId, tabIndex: -1 as const, "data-current": current ? "true" : undefined }
+    : {};
+
   if (aligned) {
     return (
       <article className="cg-campaign-card wrap-anywhere">
-        <div className="cg-campaign-face">{body}</div>
+        <div className={`cg-campaign-face scroll-mt-24 ${current ? "rounded-2xl" : ""}`} {...marker}>{body}</div>
         <div className="cg-campaign-panel">{children}</div>
       </article>
     );
@@ -197,6 +229,8 @@ export interface OpportunityCardProps {
   offer?: OfferType | null;
   requirements?: string;
   heading?: "h2" | "h3";
+  id?: string;
+  current?: boolean;
   children?: ReactNode;
 }
 
@@ -258,6 +292,8 @@ export function OpportunityCard({
   offer,
   requirements,
   heading: Heading = "h3",
+  id,
+  current = false,
   children,
 }: OpportunityCardProps) {
   const business = (
@@ -269,7 +305,16 @@ export function OpportunityCard({
   const businessClass = "flex w-fit max-w-full items-center gap-2 rounded-lg text-sm font-medium text-[var(--cg-primary-dark)]";
 
   return (
-    <article className="flex h-full min-w-0 flex-col gap-3 rounded-2xl border border-[var(--cg-border)] bg-white p-4 shadow-sm">
+    <article
+      id={id}
+      tabIndex={id ? -1 : undefined}
+      data-current={current ? "true" : undefined}
+      className={`scroll-mt-24 flex h-full min-w-0 flex-col gap-3 rounded-2xl border bg-white p-4 shadow-sm ${
+        current
+          ? "border-[var(--cg-primary)] ring-2 ring-[var(--cg-primary)] ring-offset-2"
+          : "border-[var(--cg-border)]"
+      }`}
+    >
       <div className="flex items-start gap-3">
         <Heading className="min-w-0 flex-1 wrap-anywhere text-lg leading-snug font-semibold text-[var(--cg-text)]">{title}</Heading>
         {offer && <span className="shrink-0"><CompensationBadge offer={offer} /></span>}

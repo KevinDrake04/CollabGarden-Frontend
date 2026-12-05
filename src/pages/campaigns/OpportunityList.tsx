@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useLocation } from "react-router";
 import type { Session } from "../../api/auth";
 import { getOpenCampaignsGeneration, listOpenCampaigns, watchOpenCampaigns, type Campaign } from "../../api/campaigns";
 import { loadBusinesses, loadCounties, profilePath, readCounties, type Business, type County } from "../../api/directory";
 import { OpportunityCard, type OpportunityCardProps } from "../../components";
 import { profileImageUrl } from "../../api/profileRequest";
 import { countyLabel, dateLabel, requirementsLabel } from "../dashboard/shared/campaignLabels";
+import { profileReturnFromLocation, profileReturnState } from "../profiles/ProfileChrome";
 import { CreatorApplicationAction, type useCreatorApplications } from "./CreatorApplications";
 
 type CampaignLoadError = { status: "error"; message: string };
@@ -86,6 +88,7 @@ export function useOpportunities(active: boolean, { includeDirectory = true } = 
 
 export function OpportunityList({
   campaigns, businesses, counties, session, applications, profileLink, publicList = false, discoverFrom,
+  showRequirements = false, currentApplicationId = null,
 }: {
   campaigns: Campaign[];
   businesses: Pick<Business, "business_id" | "name" | "logo_url">[];
@@ -95,7 +98,11 @@ export function OpportunityList({
   profileLink?: OpportunityCardProps["businessLink"];
   publicList?: boolean;
   discoverFrom?: string;
+  showRequirements?: boolean;
+  currentApplicationId?: number | null;
 }) {
+  const location = useLocation();
+  const returnTo = discoverFrom ?? `${location.pathname}${location.search}${location.hash}`;
   const businessById = new Map(businesses.map((business) => [business.business_id, business]));
   const applicationByCampaign = new Map(applications.load.status === "ready"
     ? applications.load.items.map((item) => [item.campaign_id, item]) : []);
@@ -113,17 +120,20 @@ export function OpportunityList({
           offer: campaign.offer_type,
           requirements: requirementsLabel(campaign.deliverable_requirements),
         };
+        const application = applicationByCampaign.get(campaign.campaign_id);
         return (
           <OpportunityCard
             key={campaign.campaign_id}
             {...details}
+            id={application ? `application-${application.application_id}` : undefined}
+            current={application?.application_id === currentApplicationId}
             businessLink={profileLink ?? {
               to: profilePath({ id: `business-${campaign.business_id}` }),
-              state: discoverFrom ? { discoverFrom } : undefined,
+              state: profileReturnState(returnTo) ?? profileReturnFromLocation(location),
             }}
             description={campaign.description?.trim() || "No description was provided."}
             heading={publicList ? "h2" : "h3"}
-            requirements={publicList ? details.requirements : undefined}
+            requirements={publicList || showRequirements ? details.requirements : undefined}
           >
             {session?.role === "creator" && applications.load.status === "ready" && (
               <CreatorApplicationAction
@@ -131,7 +141,7 @@ export function OpportunityList({
                 {...details}
                 campaignId={campaign.campaign_id}
                 session={session}
-                application={applicationByCampaign.get(campaign.campaign_id)}
+                application={application}
                 mutation={applications.mutations.get(campaign.campaign_id)}
                 reload={applications.reload}
               />

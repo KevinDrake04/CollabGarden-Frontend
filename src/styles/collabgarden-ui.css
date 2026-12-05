@@ -332,6 +332,11 @@
   }
 }
 
+.cg-campaign-face[data-current="true"] {
+  outline: 2px solid var(--cg-primary);
+  outline-offset: 2px;
+}
+
 .cg-campaign-accordion .accordion__trigger {
   align-items: flex-start;
   padding-top: 0.75rem;

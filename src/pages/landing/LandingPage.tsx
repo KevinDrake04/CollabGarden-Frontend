@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import {
   BadgeCheck,
   ClipboardList,
@@ -13,6 +13,7 @@ import {
 import { AppAvatar, LoadingSkeleton } from "../../components";
 import { NJCountyMap } from "../../components/maps/NJCountyMap";
 import { countyDiscoverPath } from "../../components/maps/countyPaths";
+import { profileReturnFromLocation } from "../profiles/ProfileChrome";
 import {
   isFresh,
   loadDirectory,
@@ -93,12 +94,14 @@ function ActionLink({
 }
 
 function CreatorPreview({ entry }: { entry: DirectoryEntry }) {
+  const location = useLocation();
   const place = entry.county ? `${entry.county} County, NJ` : "New Jersey";
 
   return (
     <article className="h-full">
       <Link
         to={profilePath(entry)}
+        state={profileReturnFromLocation(location)}
         aria-label={`View profile for ${entry.name}`}
         className="cg-focus group flex h-full flex-col overflow-hidden rounded-2xl border border-[var(--cg-border)] bg-white text-[var(--cg-text)] no-underline shadow-sm transition hover:-translate-y-0.5 hover:border-[var(--cg-accent)] hover:shadow-md"
       >

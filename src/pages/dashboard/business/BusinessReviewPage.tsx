@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { Accordion, Chip } from "@heroui/react";
 import { RotateCw } from "lucide-react";
 import {
@@ -14,7 +14,8 @@ import {
   toDeliverableSummary,
 } from "../../../components";
 import { verifiedBusinessIds } from "../../../api/auth";
-import { BusinessSwitcher, useBusinessNames } from "../shared/selectedBusiness";
+import { parsePositiveId, useScrollToId } from "../shared/deepLink";
+import { businessPath, BusinessSwitcher, useBusinessNames } from "../shared/selectedBusiness";
 import {
   approveDeliverable,
   collaborationErrorMessage,
@@ -42,6 +43,27 @@ const reviewTabs = [
 ] as const;
 
 type ReviewTab = (typeof reviewTabs)[number]["id"];
+type CampaignFilter = "all" | "open" | "closed";
+
+const campaignFilters = [
+  { id: "all", label: "All" },
+  { id: "open", label: "Open campaigns" },
+  { id: "closed", label: "Closed campaigns" },
+] as const satisfies readonly { id: CampaignFilter; label: string }[];
+
+function readCampaignFilter(value: string | null): CampaignFilter {
+  return value === "open" || value === "closed" ? value : "all";
+}
+
+function campaignMatches(status: string | null, filter: CampaignFilter) {
+  return filter === "all" || status === filter;
+}
+
+function filteredEmpty(empty: string, filter: CampaignFilter) {
+  if (filter === "open") return "No deliverables in this category belong to open campaigns.";
+  if (filter === "closed") return "No deliverables in this category belong to closed campaigns.";
+  return empty;
+}
 
 const deliverableCountWords: Record<ReviewTab, [string, string]> = {
   submitted: ["awaiting review", "awaiting review"],
@@ -94,7 +116,7 @@ export default function BusinessReviewPage() {
   return (
     <div className={pageClass}>
       <div className="max-w-2xl">
-        <Link to="/dashboard/business" className={textLinkClass}>
+        <Link to={businessPath("/dashboard/business", selected)} className={textLinkClass}>
           Overview
         </Link>
         <h1 className={`mt-3 ${titleClass}`}>
@@ -172,17 +194,58 @@ function BusinessWorkspace({
   ) => void;
   reload: () => void;
 }) {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [comments, setComments] = useState<Record<number, string>>({});
   const [pending, setPending] = useState<Pending | null>(null);
-  const [reviewTab, setReviewTab] = useState<ReviewTab>("submitted");
   const busy = useRef(false);
+  const requestedStatus = searchParams.get("status");
+  const requestedDeliverable = parsePositiveId(searchParams.get("deliverable"));
+  const requestedCampaign = parsePositiveId(searchParams.get("campaign"));
+  const campaignFilter = readCampaignFilter(searchParams.get("campaigns"));
+  const found = workspace && requestedDeliverable != null
+    ? workspace.access.flatMap((entry) => entry.error ? [] : entry.deliverables.flatMap((deliverable) => (
+      deliverable.deliverable_id === requestedDeliverable
+        ? [{ deliverable, campaignId: entry.campaign.campaign_id }]
+        : []
+    )))[0] ?? null
+    : null;
+  const foundTab = found ? reviewTabs.find((tab) => tab.id === found.deliverable.status)?.id ?? null : null;
+  const reviewTab: ReviewTab = foundTab
+    ?? (reviewTabs.some((tab) => tab.id === requestedStatus) ? requestedStatus as ReviewTab : "submitted");
+  const targetCampaignId = found?.campaignId ?? requestedCampaign;
+  useScrollToId(
+    found ? `deliverable-${found.deliverable.deliverable_id}` : targetCampaignId == null ? null : `campaign-${targetCampaignId}`,
+    workspace != null,
+  );
   if (!workspace) return null;
   const { session } = workspace;
   const available = workspace.access.filter((entry) => !entry.error);
   const denied = workspace.access.filter((entry) => entry.error);
   const unlinkedBusiness = verifiedBusinessIds(workspace.session).length === 0;
   const currentReview = reviewTabs.find((tab) => tab.id === reviewTab) ?? reviewTabs[0];
+  const categoryGroups = reviewGroups(workspace, reviewTab);
+  const campaignCounts: Record<CampaignFilter, number> = {
+    all: categoryGroups.reduce((total, group) => total + group.deliverables.length, 0),
+    open: categoryGroups.filter((group) => group.status === "open").reduce((total, group) => total + group.deliverables.length, 0),
+    closed: categoryGroups.filter((group) => group.status === "closed").reduce((total, group) => total + group.deliverables.length, 0),
+  };
+  const otherCampaigns = campaignCounts.all - campaignCounts.open - campaignCounts.closed;
+
+  function selectReviewTab(next: ReviewTab) {
+    const params = new URLSearchParams(searchParams);
+    params.set("status", next);
+    params.delete("deliverable");
+    params.delete("campaign");
+    setSearchParams(params, { replace: true });
+  }
+
+  function selectCampaignFilter(next: CampaignFilter) {
+    const params = new URLSearchParams(searchParams);
+    if (next === "all") params.delete("campaigns");
+    else params.set("campaigns", next);
+    setSearchParams(params, { replace: true });
+  }
 
   function showFeedback(next: Feedback) {
     setFeedback(next);
@@ -272,11 +335,25 @@ function BusinessWorkspace({
                 attention: tab.attention,
               }))}
               selected={reviewTab}
-              onSelect={setReviewTab}
+              onSelect={selectReviewTab}
             >
+              <div className="mb-4 flex flex-col gap-3">
+                <CampaignStatusFilter
+                  counts={campaignCounts}
+                  selected={campaignFilter}
+                  onSelect={selectCampaignFilter}
+                />
+                {otherCampaigns > 0 && (
+                  <p className="text-sm text-[var(--cg-muted)]">
+                    {`${otherCampaigns} ${otherCampaigns === 1 ? "deliverable is" : "deliverables are"} in a draft campaign and ${otherCampaigns === 1 ? "stays" : "stay"} available in All.`}
+                  </p>
+                )}
+              </div>
               <ReviewGroup
-                empty={currentReview.empty}
+                empty={filteredEmpty(currentReview.empty, campaignFilter)}
                 status={currentReview.id}
+                filter={campaignFilter}
+                targetCampaignId={targetCampaignId}
                 workspace={workspace}
                 comments={comments}
                 pending={pending}
@@ -291,9 +368,62 @@ function BusinessWorkspace({
   );
 }
 
+function CampaignStatusFilter({
+  counts,
+  selected,
+  onSelect,
+}: {
+  counts: Record<CampaignFilter, number>;
+  selected: CampaignFilter;
+  onSelect: (next: CampaignFilter) => void;
+}) {
+  const buttons = useRef<Array<HTMLButtonElement | null>>([]);
+  return (
+    <div
+      role="group"
+      aria-label="Campaign status"
+      className="flex w-full flex-col gap-1 rounded-xl bg-[var(--cg-background)] p-1 sm:inline-flex sm:w-auto sm:flex-row"
+    >
+      {campaignFilters.map((option, index) => (
+        <button
+          key={option.id}
+          ref={(node) => { buttons.current[index] = node; }}
+          type="button"
+          aria-pressed={selected === option.id}
+          className={`cg-focus min-h-11 w-full rounded-lg px-3 py-2 text-left text-sm font-semibold sm:w-auto sm:text-center ${
+            selected === option.id
+              ? "bg-[var(--cg-primary)] text-white"
+              : "text-[var(--cg-muted)] hover:bg-white hover:text-[var(--cg-primary-dark)]"
+          }`}
+          onClick={() => onSelect(option.id)}
+          onKeyDown={(event) => {
+            const next = event.key === "ArrowRight" || event.key === "ArrowDown"
+              ? Math.min(campaignFilters.length - 1, index + 1)
+              : event.key === "ArrowLeft" || event.key === "ArrowUp"
+                ? Math.max(0, index - 1)
+                : event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? campaignFilters.length - 1
+                    : null;
+            if (next == null || next === index) return;
+            event.preventDefault();
+            onSelect(campaignFilters[next].id);
+            buttons.current[next]?.focus();
+          }}
+        >
+          {`${option.label} (${counts[option.id]})`}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function ReviewGroup({
   empty,
   status,
+  filter,
+  targetCampaignId,
   workspace,
   comments,
   pending,
@@ -302,14 +432,19 @@ function ReviewGroup({
 }: {
   empty: string;
   status: ReviewTab;
+  filter: CampaignFilter;
+  targetCampaignId: number | null;
   workspace: CollaborationWorkspace;
   comments: Record<number, string>;
   pending: Pending | null;
   onComment: (id: number, comment: string) => void;
   onReview: (deliverable: Deliverable, action: "approve" | "revision") => void;
 }) {
-  const groups = reviewGroups(workspace, status);
+  const groups = reviewGroups(workspace, status).filter((group) => campaignMatches(group.status, filter));
   const [singular, plural] = deliverableCountWords[status];
+  const expanded = groups
+    .filter((group) => group.id === targetCampaignId || status === "submitted" || group.status !== "closed")
+    .map((group) => String(group.id));
 
   if (groups.length === 0) {
     return <p className="text-sm text-[var(--cg-muted)]">{empty}</p>;
@@ -317,12 +452,10 @@ function ReviewGroup({
 
   return (
     <Accordion
-      key={status}
+      key={`${status}:${filter}:${targetCampaignId ?? "none"}`}
       className="cg-campaign-accordion"
       allowsMultipleExpanded
-      defaultExpandedKeys={groups
-        .filter((group) => status === "submitted" || group.status !== "closed")
-        .map((group) => String(group.id))}
+      defaultExpandedKeys={expanded}
     >
       {groups.map((group) => {
         const campaignStatus = campaignStatusChip(group.status);
@@ -345,9 +478,16 @@ function ReviewGroup({
             </Accordion.Heading>
             <Accordion.Panel>
               <Accordion.Body className="flex flex-col gap-3 px-3 pb-3 text-[var(--cg-text)]">
+                <div id={`campaign-${group.id}`} tabIndex={-1} aria-label={group.name} className="scroll-mt-24" />
                 {group.deliverables.map((deliverable) => (
-                  <DeliverableReview
+                  <div
                     key={deliverable.deliverable_id}
+                    id={`deliverable-${deliverable.deliverable_id}`}
+                    tabIndex={-1}
+                    aria-label={deliverable.title}
+                    className="scroll-mt-24"
+                  >
+                  <DeliverableReview
                     deliverable={toDeliverableSummary(
                       deliverable,
                       group.name,
@@ -365,6 +505,7 @@ function ReviewGroup({
                       <DeliverableFeedback deliverable={deliverable} session={workspace.session} />
                     )}
                   </DeliverableReview>
+                  </div>
                 ))}
               </Accordion.Body>
             </Accordion.Panel>

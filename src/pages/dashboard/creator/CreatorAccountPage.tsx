@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { Chip } from "@heroui/react";
 import { Pencil } from "lucide-react";
 import { AppAvatar, AppButton, AppNotice, CreatorProfileLinks } from "../../../components";
@@ -15,6 +15,7 @@ import { isPublicHttpUrl } from "../../../utils/profileUrl";
 import { ProfileRequestError } from "../../../api/profileRequest";
 import { expireSession, isCurrentSession, type Session } from "../../auth/session";
 import { loadOwnProfile, publishOwnProfile, readCachedOwnProfile } from "../../auth/workspaceProfile";
+import { profileReturnFromLocation } from "../../profiles/ProfileChrome";
 import { CreatorProfileForm } from "./CreatorProfileForm";
 import { useProfileSave } from "../shared/useProfileSave";
 import { useVisibleRefresh } from "../../../utils/useVisibleRefresh";
@@ -59,6 +60,7 @@ export default function CreatorAccountPage() {
 }
 
 function CreatorAccount({ session, accountName, creatorId }: { session: Session; accountName: string | null; creatorId: number | null }) {
+  const location = useLocation();
   const token = session.accessToken;
   const [profile, setProfile] = useState<CreatorProfile | null>(() => {
     const cached = readCachedOwnProfile(session, "creator");
@@ -223,7 +225,7 @@ function CreatorAccount({ session, accountName, creatorId }: { session: Session;
                 )}
                 {publiclyListed && profile.status === "approved" && (
                   <AccountField label="Public profile">
-                    <Link to={`/creators/${profile.creator_id}`} className={textLinkClass}>
+                    <Link to={`/creators/${profile.creator_id}`} state={profileReturnFromLocation(location)} className={textLinkClass}>
                       View profile
                     </Link>
                   </AccountField>

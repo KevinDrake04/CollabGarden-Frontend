@@ -217,6 +217,7 @@ export function PendingAccountCard({
   status,
   actions,
   profileHref,
+  profileState,
   imageUrl,
 }: {
   name: string;
@@ -224,6 +225,7 @@ export function PendingAccountCard({
   status: string;
   actions?: ReactNode;
   profileHref?: string;
+  profileState?: unknown;
   imageUrl?: string;
 }) {
   const showAvatar = Boolean(profileHref || imageUrl);
@@ -235,6 +237,7 @@ export function PendingAccountCard({
           profileHref ? (
             <Link
               to={profileHref}
+              state={profileState}
               aria-label={`View ${name} profile`}
               className={`${profileLinkClass} shrink-0 rounded-full transition-opacity hover:opacity-80`}
             >
@@ -246,6 +249,7 @@ export function PendingAccountCard({
           {profileHref ? (
             <Link
               to={profileHref}
+              state={profileState}
               className={`${profileLinkClass} block ${rowText} font-semibold hover:text-[var(--cg-primary-dark)] hover:underline`}
             >
               {name}

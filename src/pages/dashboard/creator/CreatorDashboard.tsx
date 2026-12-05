@@ -15,9 +15,11 @@ import {
   loadCreatorCampaignDeliverables,
   type CampaignAccess,
 } from "../../../api/collaborations";
+import { countyNameForId } from "../../../api/directory";
 import { isCurrentSession, type Session } from "../../auth/session";
-import { resolveCreatorId, useWorkspaceProfile } from "../../auth/workspaceProfile";
+import { resolveCreatorId, useOwnProfile, useWorkspaceProfile } from "../../auth/workspaceProfile";
 import { CreatorApplicationFeedback, CreatorApplicationHistory, useCreatorApplications } from "../../campaigns/CreatorApplications";
+import { preferredStatus } from "../shared/deepLink";
 import { DeliverableOverview } from "../shared/DeliverableOverview";
 import { clearSessionIfUnauthorized } from "../shared/useRoleWorkspace";
 import { OpportunityList, useOpportunities } from "../../campaigns/OpportunityList";
@@ -41,6 +43,7 @@ export default function CreatorDashboard() {
   const ready = accountState === "ready" && session?.role === "creator";
   const applications = useCreatorApplications(ready ? session : null);
   const profile = useWorkspaceProfile(session, ready ? account : null);
+  const creatorProfile = useOwnProfile(ready ? session : null, "creator");
   const { load: opportunities, retry: retryOpportunities } = useOpportunities(ready);
   const [deliverables, setDeliverables] = useState<DeliverableLoad>({ status: "idle" });
   const [deliverableAttempt, setDeliverableAttempt] = useState(0);
@@ -113,20 +116,24 @@ export default function CreatorDashboard() {
 
   const displayName = profile?.name.trim() || account?.displayName;
   const openCount = opportunities.status === "ready" ? opportunities.campaigns.length : null;
-  const applicationStatusByCampaign = applications.load.status === "ready"
-    ? new Map(applications.load.items.map((item) => [item.campaign_id, item.status]))
+  const appliedIds = applications.load.status === "ready"
+    ? new Set(applications.load.items.map((item) => item.campaign_id))
     : null;
-  const featuredCampaigns = opportunities.status === "ready"
-    ? [...opportunities.campaigns].sort((left, right) => {
-      const rank = (campaignId: number) => {
-        const status = applicationStatusByCampaign?.get(campaignId);
-        if (!status) return 0;
-        if (status === "pending") return 1;
-        return 2;
-      };
-      return rank(left.campaign_id) - rank(right.campaign_id);
-    }).slice(0, 3)
+  const countyId = creatorProfile?.county_id ?? null;
+  const countyName = countyId == null || opportunities.status !== "ready"
+    ? ""
+    : countyNameForId(countyId, opportunities.counties);
+  const countyCampaigns = opportunities.status === "ready" && countyId != null
+    ? opportunities.campaigns.filter((campaign) =>
+      campaign.status === "open" && campaign.county_ids.includes(countyId))
     : [];
+  const nearbyCampaigns = appliedIds
+    ? countyCampaigns
+      .filter((campaign) => !appliedIds.has(campaign.campaign_id))
+      .sort((left, right) => (left.ends_on ?? "9999").localeCompare(right.ends_on ?? "9999") || left.name.localeCompare(right.name))
+      .slice(0, 3)
+    : [];
+  const countyLabelText = countyName ? `${countyName} County` : "your county";
   const workspace = deliverables.status === "ready" && deliverables.session === session ? deliverables : null;
   const deliverableCounts = workspace && !workspace.incomplete ? deliverableStatusCounts(workspace.access) : null;
   let deliverableStatus: "loading" | "error" | "ready" = "loading";
@@ -149,16 +156,19 @@ export default function CreatorDashboard() {
               <DashboardStatCard
                 label="Open campaigns"
                 value={openCount ?? "-"}
+                href="/discover?type=campaign"
                 icon={<Sparkles size={20} aria-hidden="true" />}
               />
               <DashboardStatCard
                 label="Submitted deliverables"
                 value={deliverableCounts ? deliverableCounts.submitted : "-"}
+                href="/dashboard/creator/deliverables?status=submitted"
                 icon={<ClipboardList size={20} aria-hidden="true" />}
               />
               <DashboardStatCard
                 label="Approved deliverables"
                 value={deliverableCounts ? deliverableCounts.approved : "-"}
+                href="/dashboard/creator/deliverables?status=approved"
                 icon={<BadgeCheck size={20} aria-hidden="true" />}
               />
             </div>
@@ -186,16 +196,16 @@ export default function CreatorDashboard() {
             )}
           </section>
 
-          <section className="flex flex-col gap-3">
+          <section aria-label="Nearby opportunities" className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className={sectionTitleClass}>Opportunities</h2>
-              <Link to="/dashboard/creator/opportunities" className={textLinkClass}>
-                View opportunities
+              <h2 className={sectionTitleClass}>Nearby opportunities</h2>
+              <Link to="/discover?type=campaign" className={textLinkClass}>
+                View all opportunities
               </Link>
             </div>
-            {opportunities.status === "loading" && (
+            {(opportunities.status === "loading" || creatorProfile === undefined || applications.load.status === "loading") && opportunities.status !== "error" && (
               <div aria-busy="true">
-                <p className="text-sm text-[var(--cg-muted)]" role="status">Loading open campaigns</p>
+                <p className="text-sm text-[var(--cg-muted)]" role="status">Loading nearby campaigns</p>
                 <div className="mt-3 grid gap-4 md:grid-cols-2">
                   <LoadingSkeleton variant="card" decorative />
                   <div className="hidden md:block"><LoadingSkeleton variant="card" decorative /></div>
@@ -210,17 +220,47 @@ export default function CreatorDashboard() {
                 </AppButton>
               </div>
             )}
-            {opportunities.status === "ready" && opportunities.campaigns.length === 0 && (
-              <DashboardEmptyState title="No open campaigns" message="Check back for new collaborations from local businesses." />
+            {opportunities.status === "ready" && creatorProfile !== undefined && applications.load.status === "error" && (
+              <div className="space-y-3">
+                <AppNotice tone="error" message="Nearby opportunities stay hidden until your applications can be checked." />
+                <AppButton variant="secondary" onPress={applications.retry}>
+                  Try again
+                </AppButton>
+              </div>
             )}
-            {opportunities.status === "ready" && opportunities.campaigns.length > 0 && (
-              <OpportunityList
-                campaigns={featuredCampaigns}
-                businesses={opportunities.businesses}
-                counties={opportunities.counties}
-                session={session}
-                applications={applications}
+            {opportunities.status === "ready" && applications.load.status === "ready" && creatorProfile !== undefined && countyId == null && (
+              <div className="space-y-3">
+                <DashboardEmptyState
+                  title="Add your county"
+                  message="Add a county to your profile to see open campaigns near you."
+                />
+                <Link to="/dashboard/creator/account" className={textLinkClass}>
+                  Update profile
+                </Link>
+              </div>
+            )}
+            {opportunities.status === "ready" && applications.load.status === "ready" && countyId != null && nearbyCampaigns.length === 0 && (
+              <DashboardEmptyState
+                title="No nearby opportunities"
+                message={countyCampaigns.length > 0
+                  ? `You've already applied to the open campaigns in ${countyLabelText}.`
+                  : `No open campaigns in ${countyLabelText} right now.`}
               />
+            )}
+            {opportunities.status === "ready" && applications.load.status === "ready" && nearbyCampaigns.length > 0 && (
+              <div className="space-y-3">
+                <p className="text-sm text-[var(--cg-muted)]">
+                  {`Open campaigns in ${countyLabelText} you have not applied to.`}
+                </p>
+                <OpportunityList
+                  campaigns={nearbyCampaigns}
+                  businesses={opportunities.businesses}
+                  counties={opportunities.counties}
+                  session={session}
+                  applications={applications}
+                  showRequirements
+                />
+              </div>
             )}
           </section>
 
@@ -237,6 +277,25 @@ export default function CreatorDashboard() {
               actionLabel="Open deliverables"
               limit={3}
               priority={["revision_requested", "draft", "submitted", "approved"]}
+              campaignHref={(entry) => {
+                const status = preferredStatus(
+                  entry.deliverables.map((deliverable) => deliverable.status),
+                  ["revision_requested", "draft", "submitted", "approved"],
+                );
+                const params = new URLSearchParams({
+                  status,
+                  campaign: String(entry.campaign.campaign_id),
+                });
+                return `/dashboard/creator/deliverables?${params}`;
+              }}
+              deliverableHref={(entry, deliverable) => {
+                const params = new URLSearchParams({
+                  status: deliverable.status,
+                  campaign: String(entry.campaign.campaign_id),
+                  deliverable: String(deliverable.deliverable_id),
+                });
+                return `/dashboard/creator/deliverables?${params}`;
+              }}
             />
           </section>
         </div>

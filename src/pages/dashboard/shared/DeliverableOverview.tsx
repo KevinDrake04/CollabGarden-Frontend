@@ -9,7 +9,7 @@ import {
   DeliverableStatusBadge,
   LoadingSkeleton,
 } from "../../../components";
-import type { CampaignAccess } from "../../../api/collaborations";
+import type { CampaignAccess, Deliverable } from "../../../api/collaborations";
 import { sectionTitleClass, textLinkClass } from "./workspaceSession";
 
 const defaultPriority = ["revision_requested", "draft", "submitted", "approved"];
@@ -45,6 +45,8 @@ export function DeliverableOverview({
   actionLabel,
   limit,
   priority = defaultPriority,
+  campaignHref,
+  deliverableHref,
 }: {
   title: string;
   status: "loading" | "error" | "ready";
@@ -57,6 +59,8 @@ export function DeliverableOverview({
   actionLabel: string;
   limit?: number;
   priority?: readonly string[];
+  campaignHref?: (entry: CampaignAccess) => string;
+  deliverableHref?: (entry: CampaignAccess, deliverable: Deliverable) => string;
 }) {
   const readable = access.filter((entry) => !entry.error);
   const failed = access.filter((entry) => entry.error);
@@ -124,7 +128,13 @@ export function DeliverableOverview({
                 className="flex h-full min-w-0 flex-col gap-3 rounded-2xl border border-[var(--cg-border)] bg-white p-4 shadow-sm"
               >
                 <div className="flex items-start gap-3">
-                  <h3 className="min-w-0 flex-1 wrap-anywhere text-lg leading-snug font-semibold text-[var(--cg-text)]">{entry.campaign.name}</h3>
+                  <h3 className="min-w-0 flex-1 wrap-anywhere text-lg leading-snug font-semibold text-[var(--cg-text)]">
+                    {campaignHref ? (
+                      <Link to={campaignHref(entry)} className="cg-focus rounded-sm text-lg leading-snug font-semibold text-[var(--cg-primary-dark)] no-underline hover:underline">
+                        {entry.campaign.name}
+                      </Link>
+                    ) : entry.campaign.name}
+                  </h3>
                   <Chip size="sm" variant="soft" color={campaignStatus.color} className="shrink-0">
                     {campaignStatus.label}
                   </Chip>
@@ -133,20 +143,39 @@ export function DeliverableOverview({
                   <p className="text-sm text-[var(--cg-muted)]">No deliverables yet.</p>
                 ) : (
                   <ul className="flex flex-col gap-1">
-                    {rows.map((deliverable) => (
-                      <li
-                        key={deliverable.deliverable_id}
-                        data-status={deliverable.status}
-                        className="cg-deliverable-surface flex items-start gap-3 rounded-lg px-2 py-2"
-                      >
-                        <span className="min-w-0 flex-1 wrap-anywhere text-sm text-[var(--cg-text)]">
-                          {deliverable.title}
-                        </span>
-                        <span className="shrink-0">
-                          <DeliverableStatusBadge status={deliverable.status} />
-                        </span>
-                      </li>
-                    ))}
+                    {rows.map((deliverable) => {
+                      const href = deliverableHref?.(entry, deliverable);
+                      const row = (
+                        <>
+                          <span className="min-w-0 flex-1 wrap-anywhere text-sm text-[var(--cg-text)]">
+                            {deliverable.title}
+                          </span>
+                          <span className="shrink-0">
+                            <DeliverableStatusBadge status={deliverable.status} />
+                          </span>
+                        </>
+                      );
+                      return (
+                        <li key={deliverable.deliverable_id}>
+                          {href ? (
+                            <Link
+                              to={href}
+                              data-status={deliverable.status}
+                              className="cg-deliverable-surface cg-focus flex items-start gap-3 rounded-lg px-2 py-2 no-underline hover:border-[var(--cg-accent)]"
+                            >
+                              {row}
+                            </Link>
+                          ) : (
+                            <div
+                              data-status={deliverable.status}
+                              className="cg-deliverable-surface flex items-start gap-3 rounded-lg px-2 py-2"
+                            >
+                              {row}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
                 {hidden > 0 && (
