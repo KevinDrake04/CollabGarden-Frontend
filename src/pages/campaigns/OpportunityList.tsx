@@ -133,6 +133,7 @@ export function OpportunityList({
         description={campaign.description?.trim() || "No description was provided."}
         heading={publicList ? "h2" : "h3"}
         requirements={publicList || showRequirements ? details.requirements : undefined}
+        uniform={!embedded}
       >
         {session?.role === "creator" && applications.load.status === "ready" && (
           <CreatorApplicationAction
@@ -150,5 +151,5 @@ export function OpportunityList({
   });
 
   if (embedded) return cards;
-  return <div className="grid items-start gap-3 md:grid-cols-2">{cards}</div>;
+  return <div className="grid items-stretch gap-3 md:grid-cols-2">{cards}</div>;
 }

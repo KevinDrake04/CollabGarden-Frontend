@@ -231,6 +231,7 @@ export interface OpportunityCardProps {
   heading?: "h2" | "h3";
   id?: string;
   current?: boolean;
+  uniform?: boolean;
   children?: ReactNode;
 }
 
@@ -294,6 +295,7 @@ export function OpportunityCard({
   heading: Heading = "h3",
   id,
   current = false,
+  uniform = false,
   children,
 }: OpportunityCardProps) {
   const business = (
@@ -309,7 +311,9 @@ export function OpportunityCard({
       id={id}
       tabIndex={id ? -1 : undefined}
       data-current={current ? "true" : undefined}
-      className={`scroll-mt-24 flex min-w-0 flex-col gap-3 rounded-2xl border bg-white p-4 shadow-sm ${
+      className={`scroll-mt-24 flex min-w-0 flex-col gap-3 rounded-2xl border bg-white p-4 shadow-sm${
+        uniform ? " h-full" : ""
+      } ${
         current
           ? "border-[var(--cg-primary)] ring-2 ring-[var(--cg-primary)] ring-offset-2"
           : "border-[var(--cg-border)]"
@@ -322,14 +326,14 @@ export function OpportunityCard({
       {businessLink ? (
         <Link {...businessLink} className={`${businessClass} cg-focus no-underline hover:underline`}>{business}</Link>
       ) : <div className={businessClass}>{business}</div>}
-      <p className="wrap-anywhere whitespace-pre-line text-sm leading-6 text-[var(--cg-muted)]">{description}</p>
+      <p className={`${uniform ? "line-clamp-3 " : ""}wrap-anywhere whitespace-pre-line text-sm leading-6 text-[var(--cg-muted)]`}>{description}</p>
       {requirements && (
         <p className="wrap-anywhere text-sm text-[var(--cg-text)]">
           <span className="font-medium">Needs</span> {requirements}
         </p>
       )}
       {(location || date || children) && (
-        <div className="flex flex-col gap-3">
+        <div className={`flex flex-col gap-3 ${uniform ? "mt-auto" : ""}`}>
           <CampaignMetadata location={location} date={date} />
           {children && <div className="flex min-w-0 flex-wrap items-center gap-2">{children}</div>}
         </div>
