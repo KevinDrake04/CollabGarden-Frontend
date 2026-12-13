@@ -16,17 +16,7 @@ export function CountyFilterRow({
   onChange: (counties: string[]) => void;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-3">
-      <div
-        className="pointer-events-none w-[4.5rem] shrink-0 rounded-xl bg-[var(--cg-background)] p-1 lg:hidden"
-        aria-hidden="true"
-      >
-        <NJCountyMap interactive={false} selected={selected} />
-      </div>
-      <div className="min-w-0 flex-1">
-        <CountyFilter options={NJ_COUNTY_NAMES} selected={selected} onChange={onChange} />
-      </div>
-    </div>
+    <CountyFilter options={NJ_COUNTY_NAMES} selected={selected} onChange={onChange} />
   );
 }
 

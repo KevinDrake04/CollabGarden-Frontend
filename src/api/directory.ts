@@ -175,31 +175,48 @@ export function isFresh(savedAt: number) {
 }
 
 let savedCounties: Saved<County[]> | null = null;
-let countyRequest: Promise<County[]> | null = null;
+let countyGeneration = 0;
+
+type CountyFlight = {
+  promise: Promise<County[]>;
+  failed: boolean;
+};
+
+let countyFlight: CountyFlight | null = null;
 
 export function readCounties() {
   return savedCounties;
 }
 
 // Pass force when the saved list is stale and should be requested again.
+// A retry after a failed lookup starts a new request even if that failed
+// request is still recorded as in flight. A healthy in-flight request is shared.
 export function loadCounties(force = false) {
   if (!force && savedCounties && isFresh(savedCounties.savedAt)) {
     return Promise.resolve(savedCounties.value);
   }
-  if (countyRequest) return countyRequest;
+  if (countyFlight && !(force && countyFlight.failed)) return countyFlight.promise;
 
+  const generation = ++countyGeneration;
   const controller = new AbortController();
-  const request = getCounties(controller.signal)
+  const flight: CountyFlight = { failed: false, promise: Promise.resolve([]) };
+  flight.promise = getCounties(controller.signal)
     .then((counties) => {
-      savedCounties = { value: counties, savedAt: Date.now() };
+      if (generation === countyGeneration) {
+        savedCounties = { value: counties, savedAt: Date.now() };
+      }
       return counties;
     })
+    .catch((error: unknown) => {
+      flight.failed = true;
+      throw error;
+    })
     .finally(() => {
-      if (countyRequest === request) countyRequest = null;
+      if (countyFlight === flight) countyFlight = null;
     });
 
-  countyRequest = request;
-  return request;
+  countyFlight = flight;
+  return flight.promise;
 }
 
 let savedBusinesses: Saved<Business[]> | null = null;

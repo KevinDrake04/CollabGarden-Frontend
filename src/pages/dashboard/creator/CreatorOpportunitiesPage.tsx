@@ -41,7 +41,13 @@ export default function CreatorOpportunitiesPage() {
   const { session, accountState, accountError, retry } = useWorkspaceSession();
   const ready = accountState === "ready" && session?.role === "creator";
   const applications = useCreatorApplications(ready ? session : null);
-  const { load: opportunities, countyStatus, retry: retryOpportunities } = useOpportunities(ready);
+  const {
+    load: opportunities,
+    counties,
+    countyStatus,
+    countyLookupSettled,
+    retry: retryOpportunities,
+  } = useOpportunities(ready);
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get("status");
   const category: OpportunityCategory = categories.some((tab) => tab.id === requested)
@@ -70,8 +76,9 @@ export default function CreatorOpportunitiesPage() {
       campaigns: available,
       filters: opportunityFilters,
       businesses: opportunities.businesses,
-      counties: opportunities.counties,
+      counties,
       countyStatus,
+      countyLookupSettled,
       mode: "opportunity",
     })
     : null;

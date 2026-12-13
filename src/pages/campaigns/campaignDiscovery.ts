@@ -145,6 +145,7 @@ export function filterCampaignCatalog({
   businesses,
   counties,
   countyStatus,
+  countyLookupSettled = false,
   mode,
 }: {
   campaigns: Campaign[];
@@ -152,17 +153,21 @@ export function filterCampaignCatalog({
   businesses: { business_id: number; name: string }[];
   counties: County[];
   countyStatus: CountyLookupStatus;
+  // True only after the county rows are the completed lookup, including a
+  // completed empty list. An empty placeholder with status "ready" stays loading.
+  countyLookupSettled?: boolean;
   mode: "discover" | "opportunity";
 }): CampaignCatalog {
   const hasCounty = filters.counties.length > 0;
-  const selectedIds = hasCounty && countyStatus === "ready"
+  const rowsReady = countyStatus === "ready" && (counties.length > 0 || countyLookupSettled);
+  const selectedIds = hasCounty && rowsReady
     ? selectedCountyIds(filters.counties, counties)
     : null;
   const failed = hasCounty && (
     countyStatus === "error"
-    || (countyStatus === "ready" && selectedIds === null)
+    || (rowsReady && selectedIds === null)
   );
-  const pending = hasCounty && countyStatus === "loading";
+  const pending = hasCounty && !failed && !rowsReady;
   const inCounty = !hasCounty
     ? campaigns
     : selectedIds

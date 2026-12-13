@@ -19,12 +19,26 @@ type OpportunityLoad =
 
 type CountyStatus = "loading" | "ready" | "error";
 
+type CountyLookup = {
+  counties: County[];
+  status: CountyStatus;
+  settled: boolean;
+};
+
+function initialCountyLookup(): CountyLookup {
+  const saved = readCounties();
+  return {
+    counties: saved?.value ?? [],
+    status: saved ? "ready" : "loading",
+    settled: saved != null,
+  };
+}
+
 export function useOpportunities(active: boolean, { includeDirectory = true } = {}) {
   const generation = useSyncExternalStore(watchOpenCampaigns, getOpenCampaignsGeneration);
   const [result, setResult] = useState<{ generation: number; load: CampaignResult } | null>(null);
   const [businesses, setBusinesses] = useState<Business[]>([]);
-  const [counties, setCounties] = useState<County[]>(() => readCounties()?.value ?? []);
-  const [countyStatus, setCountyStatus] = useState<CountyStatus>(() => (readCounties() ? "ready" : "loading"));
+  const [countyLookup, setCountyLookup] = useState<CountyLookup>(initialCountyLookup);
   const [attempt, setAttempt] = useState(0);
   const displayedLoad = useRef<CampaignResult | null>(null);
   const currentLoad = result?.generation === generation ? result.load : null;
@@ -61,26 +75,36 @@ export function useOpportunities(active: boolean, { includeDirectory = true } = 
     loadCounties(attempt > 0)
       .then((items) => {
         if (!current) return;
-        setCounties(items);
-        setCountyStatus("ready");
+        setCountyLookup({ counties: items, status: "ready", settled: true });
       })
       .catch(() => {
         if (!current) return;
-        setCountyStatus((status) => (status === "ready" ? "ready" : "error"));
+        setCountyLookup((currentLookup) => (
+          currentLookup.status === "ready" && currentLookup.settled
+            ? currentLookup
+            : { ...currentLookup, status: "error" }
+        ));
       });
     return () => { current = false; };
   }, [active, includeDirectory, attempt]);
 
   const campaignLoad = active ? currentLoad ?? displayedLoad.current : null;
   const load: OpportunityLoad = campaignLoad?.status === "ready"
-    ? { ...campaignLoad, businesses: includeDirectory ? businesses : [], counties: includeDirectory ? counties : [] }
+    ? { ...campaignLoad, businesses: includeDirectory ? businesses : [], counties: includeDirectory ? countyLookup.counties : [] }
     : campaignLoad ?? { status: "loading" };
 
   return {
     load,
-    countyStatus: includeDirectory ? countyStatus : "ready" as const,
+    counties: includeDirectory ? countyLookup.counties : [],
+    countyStatus: includeDirectory ? countyLookup.status : "ready" as const,
+    countyLookupSettled: includeDirectory ? countyLookup.settled : true,
     retry: () => {
       setResult(null);
+      setCountyLookup((currentLookup) => ({
+        counties: currentLookup.counties,
+        status: "loading",
+        settled: false,
+      }));
       setAttempt((value) => value + 1);
     },
   };

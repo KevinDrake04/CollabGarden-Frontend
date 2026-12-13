@@ -37,6 +37,7 @@ import {
   type CampaignOfferFilter,
 } from "../campaigns/campaignDiscovery";
 import { OpportunityList, useOpportunities } from "../campaigns/OpportunityList";
+import { isAvailableOpportunity } from "../../utils/campaignAvailability";
 import { ResultsPagination } from "../campaigns/ResultsPagination";
 import { profileReturnFromLocation } from "../profiles/ProfileChrome";
 import { CountyFilterRow, DesktopCountyMap } from "./CountyFilter";
@@ -162,7 +163,13 @@ export default function DirectoryPage() {
   const creator = showingCampaigns && session?.role === "creator" ? session : null;
   const postCampaign = session?.role === "business" && !session.needsOnboarding && account?.role === "business";
   const applications = useCreatorApplications(creator);
-  const { load: campaignLoad, countyStatus, retry: retryCampaigns } = useOpportunities(showingCampaigns);
+  const {
+    load: campaignLoad,
+    counties: filterCounties,
+    countyStatus,
+    countyLookupSettled,
+    retry: retryCampaigns,
+  } = useOpportunities(showingCampaigns);
   const handledRetry = useRef(retry);
   const wroteFilters = useRef(false);
   const replacingSearch = useRef(false);
@@ -308,14 +315,15 @@ export default function DirectoryPage() {
   const loadedCampaigns = campaignLoad.status === "ready" ? campaignLoad : null;
   const campaignFailed = showingCampaigns && campaignLoad.status === "error";
   const openCampaigns = loadedCampaigns
-    ? loadedCampaigns.campaigns.filter((campaign) => campaign.status === "open")
+    ? loadedCampaigns.campaigns.filter((campaign) => isAvailableOpportunity(campaign))
     : [];
   const catalog = filterCampaignCatalog({
     campaigns: openCampaigns,
     filters: { query, counties, offer: showingCampaigns ? offer : "" },
     businesses: loadedCampaigns?.businesses ?? [],
-    counties: loadedCampaigns?.counties ?? [],
+    counties: filterCounties,
     countyStatus,
+    countyLookupSettled,
     mode: "discover",
   });
   const countyFilterFailed = showingCampaigns && catalog.failed;
@@ -380,17 +388,17 @@ export default function DirectoryPage() {
 
   return (
     <div className="flex-1">
-    <div className="mx-auto w-full min-w-0 max-w-6xl px-4 py-8 text-[var(--cg-text)] md:px-8 md:py-12">
+    <div className="mx-auto w-full min-w-0 max-w-6xl px-4 py-5 text-[var(--cg-text)] md:px-8 md:py-12">
       <div className="max-w-2xl">
         <h1 ref={headingRef} tabIndex={-1} className="scroll-mt-24 text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">
-          Explore CollabGarden
+          {showingCampaigns ? "Campaigns" : "Explore CollabGarden"}
         </h1>
         <p className="mt-2 text-base">
           Discover local businesses, creators, and open campaigns across New Jersey.
         </p>
       </div>
 
-      <div className="mt-6 rounded-2xl border border-[var(--cg-border)] bg-white p-3 shadow-sm md:p-4">
+      <div className="mt-4 rounded-2xl border border-[var(--cg-border)] bg-white p-3 shadow-sm md:p-4">
         <div
           className="flex w-full gap-1 rounded-xl bg-[var(--cg-background)] p-1 sm:inline-flex sm:w-auto"
           role="group"
@@ -462,6 +470,16 @@ export default function DirectoryPage() {
           </p>
         )}
         <div className="flex flex-wrap gap-2">
+          {showingCampaigns && creator && (
+            <Link to="/dashboard/creator/opportunities" className="inline-flex min-h-10 items-center text-sm font-semibold text-[var(--cg-primary-dark)]">
+              My opportunities
+            </Link>
+          )}
+          {showingCampaigns && postCampaign && (
+            <Link to="/campaigns/new" className="inline-flex min-h-10 items-center text-sm font-semibold text-[var(--cg-primary-dark)]">
+              Post a campaign
+            </Link>
+          )}
           {clearFiltersButton}
           <AppButton variant="secondary" onPress={copyFilterLink}>
             <Copy aria-hidden="true" className="size-4!" />
@@ -561,7 +579,7 @@ export default function DirectoryPage() {
             <OpportunityList
               campaigns={pageCampaigns}
               businesses={loadedCampaigns?.businesses ?? []}
-              counties={loadedCampaigns?.counties ?? []}
+              counties={filterCounties}
               session={creator}
               applications={applications}
               discoverFrom={discoverFrom}

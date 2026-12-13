@@ -8,6 +8,7 @@ import {
   type SavedCampaign,
 } from "../../api/campaigns";
 import { readSession, sameSessionIdentity, useLiveSession } from "../auth/session";
+import { campaignEndHasPassed } from "../../utils/campaignAvailability";
 
 export type PublicationFeedback = {
   success: string;
@@ -37,6 +38,12 @@ function publicationFeedback(
       notice: null,
     };
   }
+  if (campaignEndHasPassed(campaign.ends_on)) {
+    return {
+      success: `${name} was saved with status open.`,
+      notice: `${name} stays open in My Campaigns. This app hides it from discovery because its end date has passed. The API does not enforce that end date.`,
+    };
+  }
   if (visibility === "visible") {
     return {
       success: `${name} was saved with status open and appears in public discovery.`,
@@ -52,7 +59,9 @@ function publicationFeedback(
 }
 
 export async function publicationFor(campaign: Campaign, signal?: AbortSignal) {
-  if (campaign.status !== "open") return publicationFeedback(campaign, null);
+  if (campaign.status !== "open" || campaignEndHasPassed(campaign.ends_on)) {
+    return publicationFeedback(campaign, null);
+  }
   return publicationFeedback(campaign, await publishedCampaignVisibility(campaign.campaign_id, signal));
 }
 

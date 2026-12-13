@@ -19,6 +19,7 @@ import {
 import { useLiveSession } from "../auth/session";
 import { CreatorApplicationFeedback, useCreatorApplications } from "../campaigns/CreatorApplications";
 import { OpportunityList, useOpportunities } from "../campaigns/OpportunityList";
+import { isAvailableOpportunity } from "../../utils/campaignAvailability";
 import {
   BackToDiscover,
   ProfilePage,
@@ -113,7 +114,7 @@ function BusinessProfileOpportunities({ businessId, business, counties }: {
   const matchesProfile = business.business_id === businessId;
   const { load, retry } = useOpportunities(matchesProfile, { includeDirectory: false });
   const campaigns = load.status === "ready"
-    ? load.campaigns.filter((campaign) => campaign.business_id === businessId)
+    ? load.campaigns.filter((campaign) => campaign.business_id === businessId && isAvailableOpportunity(campaign))
     : [];
   const applications = useCreatorApplications(matchesProfile && campaigns.length > 0 ? creator : null);
   const profilePath = `${pathname}${search}${hash}`;

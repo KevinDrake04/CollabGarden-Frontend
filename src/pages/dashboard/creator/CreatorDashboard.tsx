@@ -16,6 +16,7 @@ import {
   type CampaignAccess,
 } from "../../../api/collaborations";
 import { countyNameForId } from "../../../api/directory";
+import { applicationBlocksOpportunity, isAvailableOpportunity } from "../../../utils/campaignAvailability";
 import { isCurrentSession, type Session } from "../../auth/session";
 import { resolveCreatorId, useOwnProfile, useWorkspaceProfile } from "../../auth/workspaceProfile";
 import { CreatorApplicationFeedback, CreatorApplicationHistory, useCreatorApplications } from "../../campaigns/CreatorApplications";
@@ -115,9 +116,11 @@ export default function CreatorDashboard() {
   }
 
   const displayName = profile?.name.trim() || account?.displayName;
-  const openCount = opportunities.status === "ready" ? opportunities.campaigns.length : null;
+  const openCount = opportunities.status === "ready"
+    ? opportunities.campaigns.filter((campaign) => isAvailableOpportunity(campaign)).length
+    : null;
   const appliedIds = applications.load.status === "ready"
-    ? new Set(applications.load.items.map((item) => item.campaign_id))
+    ? new Set(applications.load.items.filter((item) => applicationBlocksOpportunity(item.status)).map((item) => item.campaign_id))
     : null;
   const countyId = creatorProfile?.county_id ?? null;
   const countyName = countyId == null || opportunities.status !== "ready"
@@ -125,7 +128,7 @@ export default function CreatorDashboard() {
     : countyNameForId(countyId, opportunities.counties);
   const countyCampaigns = opportunities.status === "ready" && countyId != null
     ? opportunities.campaigns.filter((campaign) =>
-      campaign.status === "open" && campaign.county_ids.includes(countyId))
+      isAvailableOpportunity(campaign) && campaign.county_ids.includes(countyId))
     : [];
   const nearbyCampaigns = appliedIds
     ? countyCampaigns
@@ -250,7 +253,7 @@ export default function CreatorDashboard() {
             {opportunities.status === "ready" && applications.load.status === "ready" && nearbyCampaigns.length > 0 && (
               <div className="space-y-3">
                 <p className="text-sm text-[var(--cg-muted)]">
-                  {`Open campaigns in ${countyLabelText} you have not applied to.`}
+                  {`Open campaigns in ${countyLabelText} you can apply to.`}
                 </p>
                 <OpportunityList
                   campaigns={nearbyCampaigns}
@@ -258,7 +261,6 @@ export default function CreatorDashboard() {
                   counties={opportunities.counties}
                   session={session}
                   applications={applications}
-                  showRequirements
                 />
               </div>
             )}
@@ -272,7 +274,7 @@ export default function CreatorDashboard() {
               message={deliverables.status === "error" ? deliverables.message : workspace?.incomplete ? incompleteDeliverablesMessage : ""}
               onRetry={() => setDeliverableAttempt((value) => value + 1)}
               emptyTitle="No deliverables yet"
-              emptyMessage="Campaigns will appear here after you’re assigned. You can create and track your work in My Deliverables."
+              emptyMessage="Apply to a campaign. After the business accepts, you can create and track the work in My Deliverables."
               actionHref="/dashboard/creator/deliverables"
               actionLabel="Open deliverables"
               limit={3}
