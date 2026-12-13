@@ -33,10 +33,18 @@ function onBusinessDirectory(location: PageLocation) {
     || (location.pathname === "/discover" && type !== "creator" && type !== "campaign");
 }
 
+function onPublicDiscover(location: PageLocation) {
+  return location.pathname === "/discover" && discoverType(location.search) !== "campaign";
+}
+
+function onPublicCampaigns(location: PageLocation) {
+  return location.pathname === "/discover" && discoverType(location.search) === "campaign";
+}
+
 const signedOutLinks: NavItem[] = [
   { label: "Home", to: "/", end: true },
-  { label: "Discover", to: "/discover", end: true },
-  { label: "Campaigns", to: "/campaigns", end: true },
+  { label: "Discover", to: "/discover", isCurrent: onPublicDiscover },
+  { label: "Campaigns", to: "/discover?type=campaign", isCurrent: onPublicCampaigns },
 ];
 
 function workspaceLinks(session: Session, businessId: number | null): NavItem[] {
@@ -62,6 +70,7 @@ function workspaceLinks(session: Session, businessId: number | null): NavItem[] 
         isCurrent: onCreatorDirectory,
       },
       { label: "Collaborations", to: `/dashboard/business/review${query}`, end: true },
+      { label: "Account", to: `/dashboard/business/account${query}`, end: true },
     ];
   }
 
@@ -75,6 +84,7 @@ function workspaceLinks(session: Session, businessId: number | null): NavItem[] 
         isCurrent: onBusinessDirectory,
       },
       { label: "My Deliverables", to: "/dashboard/creator/deliverables", end: true },
+      { label: "Account", to: "/dashboard/creator/account", end: true },
     ];
   }
 
@@ -83,7 +93,7 @@ function workspaceLinks(session: Session, businessId: number | null): NavItem[] 
     { label: "Approvals", to: "/dashboard/admin/approvals", end: true },
     { label: "Accounts", to: "/dashboard/admin/accounts", end: true },
     { label: "Waitlist", to: "/dashboard/admin/founding-members", end: true },
-    { label: "Campaigns", to: "/dashboard/admin/campaigns", end: true },
+    { label: "All campaigns", to: "/dashboard/admin/campaigns", end: true },
     { label: "Messages", to: "/dashboard/admin/messages", end: true },
   ];
 }

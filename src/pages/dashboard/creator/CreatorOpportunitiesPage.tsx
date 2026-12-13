@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { useSearchParams } from "react-router";
 import type { ApplicationStatus, Campaign, CampaignApplication } from "../../../api/campaigns";
-import { AppButton, AppNotice, DashboardEmptyState, LoadingSkeleton } from "../../../components";
+import { applicationBlocksOpportunity, isAvailableOpportunity } from "../../../utils/campaignAvailability";
+import { AppButton, AppNotice, LoadingSkeleton } from "../../../components";
 import {
   applicationTabs,
   CreatorApplicationFeedback,
@@ -64,9 +65,9 @@ export default function CreatorOpportunitiesPage() {
   }
   const items = applications.load.status === "ready" ? applications.load.items : [];
   const campaigns = opportunities.status === "ready" ? opportunities.campaigns : [];
-  const appliedIds = new Set(items.map((item) => item.campaign_id));
-  // Open campaigns from the existing list, excluding any the creator already applied to.
-  const available = campaigns.filter((campaign) => campaign.status === "open" && !appliedIds.has(campaign.campaign_id));
+  const blockingIds = new Set(items.filter((item) => applicationBlocksOpportunity(item.status)).map((item) => item.campaign_id));
+  // A withdrawn application can be submitted again, so it does not keep the campaign out of Available.
+  const available = campaigns.filter((campaign) => isAvailableOpportunity(campaign) && !blockingIds.has(campaign.campaign_id));
   const opportunityFilters = useMemo(
     () => readCampaignFilters(searchParams),
     [searchParams],
@@ -132,14 +133,11 @@ export default function CreatorOpportunitiesPage() {
       )}
       {ready && !showCategories && opportunityError}
 
-      {ready && applications.load.status === "error" && opportunities.status === "ready" && opportunities.campaigns.length === 0 && (
-        <DashboardEmptyState title="No open campaigns" message="Check back for new collaborations from local businesses." />
-      )}
-      {ready && applications.load.status === "error" && opportunities.status === "ready" && opportunities.campaigns.length > 0 && (
+      {ready && applications.load.status === "error" && opportunities.status === "ready" && available.length > 0 && (
         <OpportunityList
-          campaigns={opportunities.campaigns}
+          campaigns={available}
           businesses={opportunities.businesses}
-          counties={opportunities.counties}
+          counties={counties}
           session={session}
           applications={applications}
         />
@@ -178,19 +176,29 @@ export default function CreatorOpportunitiesPage() {
             <p className="text-sm text-[var(--cg-muted)]">{statusTab.empty}</p>
           )}
           {(statusCampaigns.length > 0 || statusHistory.length > 0) && (
-            <div className="grid items-start gap-3 md:grid-cols-2">
+            <div className="grid items-stretch gap-3 md:grid-cols-2">
               {statusCampaigns.length > 0 && opportunities.status === "ready" && (
                 <OpportunityList
                   embedded
                   campaigns={statusCampaigns}
                   businesses={opportunities.businesses}
-                  counties={opportunities.counties}
+                  counties={counties}
                   session={session}
                   applications={applications}
                   currentApplicationId={applicationId}
+                  showWithdrawnApplication
                 />
               )}
-              {statusHistory.length > 0 && <CreatorApplicationHistory embedded items={statusHistory} />}
+              {statusHistory.length > 0 && (
+                <CreatorApplicationHistory
+                  embedded
+                  items={statusHistory}
+                  session={session}
+                  reload={applications.reload}
+                  mutations={applications.mutations}
+                  explainMissingTerms
+                />
+              )}
             </div>
           )}
         </CategoryTabs>

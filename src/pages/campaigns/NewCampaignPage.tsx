@@ -384,7 +384,7 @@ export default function NewCampaignPage() {
       )}
       {openCampaign && (
         <Link
-          to="/campaigns"
+          to="/discover?type=campaign"
           className="inline-flex text-sm font-semibold text-[var(--cg-primary-dark)] no-underline"
         >
           View open campaigns
@@ -401,10 +401,10 @@ export default function NewCampaignPage() {
   return (
     <div className="mx-auto w-full min-w-0 max-w-3xl flex-1 px-4 py-10 text-[var(--cg-text)] md:px-8 md:py-14">
         <Link
-          to="/campaigns"
+          to="/discover?type=campaign"
           className="text-sm font-semibold text-[var(--cg-primary-dark)] no-underline"
         >
-          All campaigns
+          Open campaigns
         </Link>
         <div className="mt-4 max-w-2xl">
           <h1 className="text-3xl font-bold tracking-tight text-[var(--cg-primary-dark)] md:text-4xl">

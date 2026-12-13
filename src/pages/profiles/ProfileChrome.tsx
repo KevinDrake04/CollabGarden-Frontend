@@ -108,7 +108,7 @@ export function useDiscoverReturn(fallback: string) {
 export function profileReturnLabel(to: string) {
   const path = to.split(/[?#]/, 1)[0];
   if (path === "/") return "Back to home";
-  if (path === "/discover") return "Back to Discover";
+  if (path === "/discover") return to.includes("type=campaign") ? "Back to campaigns" : "Back to Discover";
   if (path === "/campaigns") return "Back to campaigns";
   if (path === "/campaigns/new" || /^\/campaigns\/\d+\/edit$/.test(path)) return "Back to campaign";
   if (path === "/dashboard/creator") return "Back to dashboard";

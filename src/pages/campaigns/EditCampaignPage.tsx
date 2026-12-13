@@ -373,7 +373,7 @@ export default function EditCampaignPage() {
       )}
       {published && (
         <Link
-          to="/campaigns"
+          to="/discover?type=campaign"
           className="inline-flex text-sm font-semibold text-[var(--cg-primary-dark)] no-underline"
         >
           View open campaigns

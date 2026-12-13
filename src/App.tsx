@@ -12,7 +12,6 @@ import AuthCallbackPage from "./pages/auth/AuthCallbackPage";
 import { SiteHeader } from "./pages/auth/SiteHeader";
 import SignupPage from "./pages/auth/SignupPage";
 import LandingPage from "./pages/landing/LandingPage";
-import CampaignListPage from "./pages/campaigns/CampaignListPage";
 import NewCampaignPage from "./pages/campaigns/NewCampaignPage";
 import EditCampaignPage from "./pages/campaigns/EditCampaignPage";
 import BusinessDashboard from "./pages/dashboard/business/BusinessDashboard";
@@ -68,6 +67,14 @@ function DashboardShell() {
 
 function withLocation(to: string, search: string, hash: string) {
   return `${to}${search}${hash}`;
+}
+
+function CampaignDiscoveryRedirect() {
+  const { search, hash } = useLocation();
+  const params = new URLSearchParams(search);
+  if (!params.get("type")) params.set("type", "campaign");
+  const next = params.toString();
+  return <Navigate to={{ pathname: "/discover", search: next ? `?${next}` : "", hash }} replace />;
 }
 
 function SearchRedirect({ to }: { to: string }) {
@@ -129,7 +136,7 @@ export default function App() {
         <Route path="discover" element={<DirectoryPage />} />
         <Route path="businesses/:id" element={<BusinessProfilePage />} />
         <Route path="creators/:id" element={<CreatorProfilePage />} />
-        <Route path="campaigns" element={<CampaignListPage />} />
+        <Route path="campaigns" element={<CampaignDiscoveryRedirect />} />
         <Route path="campaigns/new" element={<NewCampaignPage />} />
         <Route path="campaigns/:campaignId/edit" element={<EditCampaignPage />} />
         <Route path="login" element={<LoginPage />} />

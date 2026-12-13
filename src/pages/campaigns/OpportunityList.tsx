@@ -5,6 +5,7 @@ import { getOpenCampaignsGeneration, listOpenCampaigns, watchOpenCampaigns, type
 import { loadBusinesses, loadCounties, profilePath, readCounties, type Business, type County } from "../../api/directory";
 import { OpportunityCard, type OpportunityCardProps } from "../../components";
 import { profileImageUrl } from "../../api/profileRequest";
+import { campaignEndHasPassed } from "../../utils/campaignAvailability";
 import { countyLabel, dateLabel, requirementsLabel } from "../dashboard/shared/campaignLabels";
 import { profileReturnFromLocation, profileReturnState } from "../profiles/ProfileChrome";
 import { CreatorApplicationAction, type useCreatorApplications } from "./CreatorApplications";
@@ -112,7 +113,7 @@ export function useOpportunities(active: boolean, { includeDirectory = true } = 
 
 export function OpportunityList({
   campaigns, businesses, counties, session, applications, profileLink, publicList = false, discoverFrom,
-  showRequirements = false, currentApplicationId = null, embedded = false,
+  currentApplicationId = null, embedded = false, showWithdrawnApplication = false,
 }: {
   campaigns: Campaign[];
   businesses: Pick<Business, "business_id" | "name" | "logo_url">[];
@@ -122,9 +123,9 @@ export function OpportunityList({
   profileLink?: OpportunityCardProps["businessLink"];
   publicList?: boolean;
   discoverFrom?: string;
-  showRequirements?: boolean;
   currentApplicationId?: number | null;
   embedded?: boolean;
+  showWithdrawnApplication?: boolean;
 }) {
   const location = useLocation();
   const returnTo = discoverFrom ?? `${location.pathname}${location.search}${location.hash}`;
@@ -143,7 +144,10 @@ export function OpportunityList({
       offer: campaign.offer_type,
       requirements: requirementsLabel(campaign.deliverable_requirements),
     };
-    const application = applicationByCampaign.get(campaign.campaign_id);
+    const storedApplication = applicationByCampaign.get(campaign.campaign_id);
+    const application = storedApplication?.status === "withdrawn" && !showWithdrawnApplication
+      ? undefined
+      : storedApplication;
     return (
       <OpportunityCard
         key={campaign.campaign_id}
@@ -156,14 +160,17 @@ export function OpportunityList({
         }}
         description={campaign.description?.trim() || "No description was provided."}
         heading={publicList ? "h2" : "h3"}
-        requirements={publicList || showRequirements ? details.requirements : undefined}
-        uniform={!embedded}
+        requirements={details.requirements || undefined}
+        uniform
       >
         {session?.role === "creator" && applications.load.status === "ready" && (
           <CreatorApplicationAction
             key={`${session.userId}:${session.accessToken}`}
             {...details}
             campaignId={campaign.campaign_id}
+            businessId={campaign.business_id}
+            countyIds={campaign.county_ids}
+            ended={campaignEndHasPassed(campaign.ends_on)}
             session={session}
             application={application}
             mutation={applications.mutations.get(campaign.campaign_id)}

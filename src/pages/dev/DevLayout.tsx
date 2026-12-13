@@ -5,7 +5,7 @@ const devSections = [
     title: "Website",
     links: [
       ["Public website", "/"],
-      ["Campaigns", "/campaigns"],
+      ["Campaigns", "/discover?type=campaign"],
       ["New campaign", "/campaigns/new"],
     ],
   },
