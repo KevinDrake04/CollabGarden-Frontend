@@ -64,16 +64,16 @@ Administrators approve business and creator accounts. Approved profiles are the 
 ### Public
 
 - Landing page and New Jersey county map
-- Directory of businesses, creators, and open campaigns, with search and county filters
+- Directory of businesses, creators, and open campaigns, with search, county, and offer filters
 - Public business and creator profiles
-- Open campaign list. Draft campaigns stay hidden
+- Open campaign discovery. Drafts stay hidden. Campaigns whose end date is before today are hidden in this app. That filter is not enforced by the API, and `/campaigns` opens the same Discover campaign list
 - Sign up as a business or creator, then sign in and sign out
 - Terms of Use, Privacy Policy, and contact form
 
 ### Creators
 
 - Dashboard for applications, open campaigns, and deliverables
-- Apply to open campaigns and follow application status
+- Apply to open campaigns, withdraw a pending application, and follow application status
 - Save and submit deliverables for accepted campaigns
 - Update the public profile, photo, social links, and sample posts
 
@@ -83,13 +83,13 @@ Administrators approve business and creator accounts. Approved profiles are the 
 - Create, edit, and close campaigns
 - Accept or reject creator applications
 - Approve deliverables or request a revision
-- Update the business profile, logo, counties, and collaboration types
+- Update the business profile, logo, counties, and collaboration types. Contact email, phone, and website stay on the business account and are not shown on the public profile
 
 ### Administrators
 
 - Overview of pending accounts, the waitlist, and campaigns
 - Approve, suspend, or restore business and creator accounts
-- Review and update waitlist applications
+- Review and update waitlist status. Marking a row invited does not send an invitation email
 - Review campaigns across the platform
 - Read messages submitted through Contact Us
 
