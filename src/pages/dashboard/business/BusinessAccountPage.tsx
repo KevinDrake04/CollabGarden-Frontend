@@ -254,7 +254,7 @@ function BusinessAccount({ session }: { session: Session }) {
           ) : (
             <>
               <dl className="mt-6 grid gap-x-8 gap-y-4 sm:grid-cols-2">
-                <AccountField label="Email">{session.email}</AccountField>
+                <AccountField label="Login email">{session.email}</AccountField>
                 {displayName && <AccountField label="Name">{displayName}</AccountField>}
                 {profile?.category && <AccountField label="Category">{profile.category}</AccountField>}
                 {canEdit && own.contact_email && <AccountField label="Contact email">{own.contact_email}</AccountField>}
@@ -275,6 +275,11 @@ function BusinessAccount({ session }: { session: Session }) {
                   </div>
                 )}
               </dl>
+              {canEdit && (
+                <p className="mt-4 text-sm leading-6 text-[var(--cg-muted)]">
+                  The login email belongs to this account. Contact email, phone, and website are saved here for you. They are not on the public profile, and CollabGarden does not share them with creators.
+                </p>
+              )}
               {(listing?.missing || (canEdit && !checkPublic && own.status !== "pending")) && (
                 <p className="mt-4 text-sm text-[var(--cg-muted)]">
                   A public profile is not listed yet.{canEdit && " You can still update this account here."}

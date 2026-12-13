@@ -3,6 +3,7 @@
 import { verifiedBusinessIds, type Session } from "./auth";
 import { reportIfOnboardingRequired } from "./onboardingRequired";
 import {
+  applicationBusinessId,
   CampaignApiError, listCampaignCreators, listCampaigns, listMyApplications, readCampaign,
   type Campaign, type CampaignApplication,
 } from "./campaigns";
@@ -48,6 +49,11 @@ export type DeliverableWrite = {
 
 type WorkspaceCampaign = Pick<Campaign, "campaign_id" | "name" | "description" | "deliverable_requirements"> & {
   status: Campaign["status"] | null;
+  business_id?: number | null;
+  offer_type?: Campaign["offer_type"];
+  starts_on?: string | null;
+  ends_on?: string | null;
+  county_ids?: number[];
 };
 
 export type CampaignAccess = {
@@ -292,7 +298,17 @@ export async function loadCreatorCampaignDeliverables(
       const status = summary?.status;
       const usable = name && (summary?.campaign_id == null || summary.campaign_id === id)
         && (status === "open" || status === "closed" || status === "draft");
-      candidates.set(id, usable ? { campaign_id: id, name, description: null, status } : null);
+      const businessId = applicationBusinessId(item);
+      candidates.set(id, usable ? {
+        campaign_id: id,
+        name,
+        description: null,
+        status,
+        ...(businessId != null ? { business_id: businessId } : {}),
+        ...(summary?.offer_type ? { offer_type: summary.offer_type } : {}),
+        ...(summary?.starts_on ? { starts_on: summary.starts_on } : {}),
+        ...(summary?.ends_on ? { ends_on: summary.ends_on } : {}),
+      } : null);
     }
   }
 

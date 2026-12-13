@@ -207,6 +207,7 @@ export function CampaignGrid({
                     <CampaignApplications
                       key={`${session.userId}:${session.accessToken}`}
                       campaignId={campaign.campaign_id}
+                      businessId={campaign.business_id}
                       session={session}
                     />
                   )}

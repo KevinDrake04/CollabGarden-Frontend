@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { Accordion, Chip } from "@heroui/react";
 import { RotateCw } from "lucide-react";
 import {
@@ -25,10 +25,17 @@ import {
   type Deliverable,
 } from "../../../api/collaborations";
 import { isCurrentSession, roleHome } from "../../auth/session";
+import { requirementsLabel } from "../shared/campaignLabels";
+import {
+  CampaignApplicationsLink,
+  PrivateContactNote,
+  PublicCreatorSocialLinks,
+} from "../shared/collaborationGuidance";
 import { CategoryTabs } from "../shared/CategoryTabs";
 import { DeliverableFeedback } from "../shared/DeliverableFeedback";
 import { clearSessionIfUnauthorized, useRoleWorkspace } from "../shared/useRoleWorkspace";
 import { linkClass, signedInAs, textLinkClass, titleClass } from "../shared/workspaceSession";
+import { profileReturnFromLocation } from "../../profiles/ProfileChrome";
 
 type Feedback = { tone: "success" | "error"; message: string };
 type Pending = { id: number; action: "approve" | "revision" };
@@ -92,6 +99,9 @@ function reviewGroups(workspace: CollaborationWorkspace, status: ReviewTab) {
       id: entry.campaign.campaign_id,
       name: entry.campaign.name,
       status: entry.campaign.status,
+      businessId: entry.campaign.business_id,
+      requirements: requirementsLabel(entry.campaign.deliverable_requirements),
+      creatorIds: [...creators],
       creators: creators.size,
       deliverables,
     }];
@@ -525,6 +535,8 @@ function ReviewGroup({
   onComment: (id: number, comment: string) => void;
   onReview: (deliverable: Deliverable, action: "approve" | "revision") => void;
 }) {
+  const location = useLocation();
+  const profileReturn = profileReturnFromLocation(location);
   const groups = reviewGroups(workspace, status).filter((group) => campaignMatches(group.status, filter));
   const [singular, plural] = deliverableCountWords[status];
   const viewKey = `${status}:${filter}`;
@@ -581,6 +593,29 @@ function ReviewGroup({
             </Accordion.Heading>
             <Accordion.Panel id={`campaign-${group.id}`} className="scroll-mt-24">
               <Accordion.Body>
+                <div className="mb-3 flex flex-col items-start gap-2">
+                  {group.requirements ? (
+                    <p className="text-sm text-[var(--cg-text)]">
+                      <span className="font-medium">Needs</span> {group.requirements}
+                    </p>
+                  ) : (
+                    <p className="text-sm leading-6 text-[var(--cg-muted)]">
+                      No deliverable requirements are listed for this campaign.
+                    </p>
+                  )}
+                  {group.businessId != null && (
+                    <CampaignApplicationsLink businessId={group.businessId} campaignId={group.id} status={group.status} />
+                  )}
+                  {group.creatorIds.map((creatorId) => (
+                    <div key={creatorId} className="flex flex-col items-start gap-1">
+                      <Link to={`/creators/${creatorId}`} state={profileReturn} className={textLinkClass}>
+                        {workspace.creatorNames[creatorId] ? `${workspace.creatorNames[creatorId]} profile` : "Creator profile"}
+                      </Link>
+                      <PublicCreatorSocialLinks creatorId={creatorId} />
+                    </div>
+                  ))}
+                  <PrivateContactNote />
+                </div>
                 {group.deliverables.map((deliverable) => (
                   <div
                     key={deliverable.deliverable_id}

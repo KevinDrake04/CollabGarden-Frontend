@@ -9,12 +9,17 @@ import {
   type CampaignApplication,
   type CampaignCreator,
 } from "../../../api/campaigns";
-import { AppAvatar, AppButton, AppNotice, LoadingSkeleton } from "../../../components";
+import { AppAvatar, AppButton, AppNotice, ConfirmDialog, LoadingSkeleton } from "../../../components";
 import { expireSession, isCurrentSession, type Session } from "../../auth/session";
 import { ApplicationStatusChip } from "../../campaigns/ApplicationStatus";
 import { useVisibleRefresh } from "../../../utils/useVisibleRefresh";
 import { textLinkClass } from "../shared/workspaceSession";
 import { profileReturnFromLocation } from "../../profiles/ProfileChrome";
+import {
+  BusinessReviewLink,
+  PrivateContactNote,
+  PublicCreatorSocialLinks,
+} from "../shared/collaborationGuidance";
 
 type Load<T> = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; items: T[] };
 
@@ -26,7 +31,15 @@ function getErrorMessage(error: unknown, fallback: string, session: Session) {
   return fallback;
 }
 
-export function CampaignApplications({ campaignId, session }: { campaignId: number; session: Session }) {
+export function CampaignApplications({
+  campaignId,
+  businessId,
+  session,
+}: {
+  campaignId: number;
+  businessId: number;
+  session: Session;
+}) {
   const location = useLocation();
   const profileState = profileReturnFromLocation(location);
   const [open, setOpen] = useState(false);
@@ -44,6 +57,7 @@ export function CampaignApplications({ campaignId, session }: { campaignId: numb
       {mounted && (
         <CampaignApplicationPanel
           campaignId={campaignId}
+          businessId={businessId}
           session={session}
           active={open}
           profileState={profileState}
@@ -55,11 +69,13 @@ export function CampaignApplications({ campaignId, session }: { campaignId: numb
 
 function CampaignApplicationPanel({
   campaignId,
+  businessId,
   session,
   active,
   profileState,
 }: {
   campaignId: number;
+  businessId: number;
   session: Session;
   active: boolean;
   profileState?: { returnTo: string };
@@ -70,6 +86,10 @@ function CampaignApplicationPanel({
   const [creatorAttempt, setCreatorAttempt] = useState(0);
   const [saving, setSaving] = useState<{ id: number; decision: "accept" | "reject" } | null>(null);
   const [decisionError, setDecisionError] = useState<{ id: number; message: string } | null>(null);
+  const [pendingDecision, setPendingDecision] = useState<{
+    application: CampaignApplication;
+    decision: "accept" | "reject";
+  } | null>(null);
   const unconfirmed = useRef<{ id: number; message: string } | null>(null);
   const deciding = useRef(false);
   const stamp = useRef(0);
@@ -218,12 +238,19 @@ function CampaignApplicationPanel({
                     )}
                     {application.status === "pending" && (
                       <div className="flex flex-wrap gap-2">
-                        <AppButton isDisabled={saving !== null} onPress={() => void decide(application, "accept")}>
+                        <AppButton isDisabled={saving !== null} onPress={() => setPendingDecision({ application, decision: "accept" })}>
                           {saving?.id === application.application_id && saving.decision === "accept" ? "Accepting..." : "Accept"}
                         </AppButton>
-                        <AppButton variant="destructive" isDisabled={saving !== null} onPress={() => void decide(application, "reject")}>
+                        <AppButton variant="destructive" isDisabled={saving !== null} onPress={() => setPendingDecision({ application, decision: "reject" })}>
                           {saving?.id === application.application_id && saving.decision === "reject" ? "Rejecting..." : "Reject"}
                         </AppButton>
+                      </div>
+                    )}
+                    {application.status === "accepted" && (
+                      <div className="flex flex-col items-start gap-2">
+                        <BusinessReviewLink businessId={businessId} campaignId={campaignId} />
+                        <PublicCreatorSocialLinks creatorId={application.creator_id} />
+                        <PrivateContactNote />
                       </div>
                     )}
                   </li>
@@ -251,15 +278,38 @@ function CampaignApplicationPanel({
               {creators.items.map((creator) => (
                 <li key={creator.creator_id} className="flex items-center gap-3">
                   <AppAvatar name={creator.display_name} imageUrl={creator.photo_url ?? undefined} size="sm" />
-                  <Link to={`/creators/${creator.creator_id}`} state={profileState} className={`min-w-0 break-words ${textLinkClass}`}>
-                    {creator.display_name}
-                  </Link>
+                  <div className="min-w-0">
+                    <Link to={`/creators/${creator.creator_id}`} state={profileState} className={`break-words ${textLinkClass}`}>
+                      {creator.display_name}
+                    </Link>
+                    <PublicCreatorSocialLinks creatorId={creator.creator_id} />
+                  </div>
                 </li>
               ))}
             </ul>
           )
         )}
+        {creators.status === "ready" && creators.items.length > 0 && <PrivateContactNote />}
       </section>
+      <ConfirmDialog
+        open={pendingDecision != null}
+        title={pendingDecision?.decision === "reject" ? "Reject application" : "Accept application"}
+        description={pendingDecision?.decision === "reject"
+          ? `Reject ${pendingDecision.application.creator?.display_name || "this creator"}? The application stays in the rejected history.`
+          : `Accept ${pendingDecision?.application.creator?.display_name || "this creator"}? They can submit deliverables after acceptance. Private contact details are not shared.`}
+        confirmLabel={pendingDecision?.decision === "reject" ? "Reject application" : "Accept application"}
+        confirmVariant={pendingDecision?.decision === "reject" ? "destructive" : "primary"}
+        confirmDisabled={saving !== null}
+        onConfirm={() => {
+          const choice = pendingDecision;
+          setPendingDecision(null);
+          if (choice) void decide(choice.application, choice.decision);
+        }}
+        onClose={() => {
+          if (saving) return;
+          setPendingDecision(null);
+        }}
+      />
     </div>
   );
 }

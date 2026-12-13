@@ -65,15 +65,35 @@ export type CampaignCreator = {
   photo_url?: string | null;
 };
 
+export type ApplicationCampaignSummary = {
+  campaign_id?: number | null;
+  business_id?: number | null;
+  name?: string | null;
+  status?: CampaignStatus | null;
+  offer_type?: OfferType | null;
+  starts_on?: string | null;
+  ends_on?: string | null;
+};
+
 export type CampaignApplication = {
   application_id: number;
   campaign_id: number;
   creator_id: number;
   status: ApplicationStatus;
   message?: string | null;
+  business_id?: number;
   creator?: CampaignCreator | null;
-  campaign?: { campaign_id?: number | null; name?: string | null; status?: CampaignStatus | null } | null;
+  campaign?: ApplicationCampaignSummary | null;
 };
+
+export function applicationBusinessId(item: Pick<CampaignApplication, "business_id" | "campaign">) {
+  if (typeof item.business_id === "number" && Number.isInteger(item.business_id) && item.business_id > 0) {
+    return item.business_id;
+  }
+  const nested = item.campaign?.business_id;
+  if (typeof nested === "number" && Number.isInteger(nested) && nested > 0) return nested;
+  return null;
+}
 
 export const applicationMessageLimit = 1000;
 
@@ -422,12 +442,56 @@ function isCampaignApplication(value: unknown): value is CampaignApplication {
       campaign.status === "draft" || campaign.status === "open" || campaign.status === "closed"));
 }
 
+function optionalDate(value: unknown) {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : undefined;
+}
+
+function cleanCreator(creator: CampaignApplication["creator"]): CampaignApplication["creator"] {
+  if (!creator) return creator;
+  return {
+    creator_id: creator.creator_id,
+    display_name: creator.display_name,
+    ...(typeof creator.photo_url === "string" ? { photo_url: creator.photo_url } : {}),
+  };
+}
+
+// Keep the public application fields the screens render. Extra response fields,
+// including any contact details, are not copied onto the object passed to the UI.
+function cleanApplication(item: CampaignApplication): CampaignApplication {
+  const rawCampaign = item.campaign;
+  const businessId = isPositiveId(item.business_id)
+    ? item.business_id
+    : rawCampaign && isPositiveId(rawCampaign.business_id)
+      ? rawCampaign.business_id
+      : undefined;
+  const offer = rawCampaign?.offer_type;
+  const campaign = rawCampaign == null ? rawCampaign : {
+    campaign_id: rawCampaign.campaign_id,
+    name: rawCampaign.name,
+    status: rawCampaign.status,
+    ...(isPositiveId(rawCampaign.business_id) ? { business_id: rawCampaign.business_id } : {}),
+    ...(offer === "gifted" || offer === "dining" || offer === "paid" ? { offer_type: offer } : {}),
+    ...(optionalDate(rawCampaign.starts_on) ? { starts_on: optionalDate(rawCampaign.starts_on) } : {}),
+    ...(optionalDate(rawCampaign.ends_on) ? { ends_on: optionalDate(rawCampaign.ends_on) } : {}),
+  };
+  return {
+    application_id: item.application_id,
+    campaign_id: item.campaign_id,
+    creator_id: item.creator_id,
+    status: item.status,
+    message: item.message,
+    ...(businessId ? { business_id: businessId } : {}),
+    creator: cleanCreator(item.creator),
+    campaign,
+  };
+}
+
 async function requestApplications(path: string, token: string, signal?: AbortSignal) {
   const items = await requestList<unknown>(path, token, signal);
   if (!items.every(isCampaignApplication)) {
     throw new CampaignApiError(200, "Couldn't read the application list. Please try again.");
   }
-  return items;
+  return items.map(cleanApplication);
 }
 
 export function listMyApplications(token: string, signal?: AbortSignal) {
@@ -448,7 +512,19 @@ export async function applyToCampaign(campaignId: number, message: string, token
   if (!isCampaignApplication(application) || application.campaign_id !== campaignId) {
     throw new CampaignApiError(201, "Couldn't confirm your application.");
   }
-  return application;
+  return cleanApplication(application);
+}
+
+export async function withdrawApplication(campaignId: number, token: string) {
+  const body = await request<unknown>(`/api/v1/campaigns/${campaignId}/applications/me`, {
+    method: "DELETE",
+    token,
+  });
+  if (body == null) return null;
+  if (!isCampaignApplication(body) || body.campaign_id !== campaignId || body.status !== "withdrawn") {
+    throw new CampaignApiError(200, "Couldn't confirm the withdrawal.");
+  }
+  return cleanApplication(body);
 }
 
 export async function decideApplication(application: CampaignApplication, decision: "accept" | "reject", token: string) {
@@ -461,7 +537,13 @@ export async function decideApplication(application: CampaignApplication, decisi
       updated.status !== expectedStatus) {
     throw new CampaignApiError(200, "Couldn't confirm the application decision.");
   }
-  return updated;
+  return cleanApplication({
+    ...updated,
+    creator: updated.creator ?? application.creator,
+    message: updated.message ?? application.message,
+    business_id: updated.business_id ?? application.business_id,
+    campaign: updated.campaign ?? application.campaign,
+  });
 }
 
 export function listCampaignCreators(campaignId: number, token: string, signal?: AbortSignal) {

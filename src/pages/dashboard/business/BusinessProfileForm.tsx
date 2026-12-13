@@ -217,6 +217,7 @@ export function BusinessProfileForm({
           type="email"
           value={draft.contactEmail}
           onChange={(contactEmail) => patchDraft({ contactEmail }, "contactEmail")}
+          helper="Saved on this account only. It is not shown on your public profile or shared with creators."
           error={errors.contactEmail}
           disabled={disabled}
         />
@@ -226,6 +227,7 @@ export function BusinessProfileForm({
           type="tel"
           value={draft.contactPhone}
           onChange={(contactPhone) => patchDraft({ contactPhone }, "contactPhone")}
+          helper="Saved on this account only. It is not shown on your public profile or shared with creators."
           error={errors.contactPhone}
           disabled={disabled}
         />
@@ -236,6 +238,7 @@ export function BusinessProfileForm({
           type="url"
           value={draft.website}
           onChange={(website) => patchDraft({ website }, "website")}
+          helper="Saved on this account only. It is not shown on your public profile or shared with creators."
           error={errors.website}
           disabled={disabled}
         />

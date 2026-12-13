@@ -195,6 +195,9 @@ export default function CreatorDashboard() {
                 focus={["pending", "accepted"]}
                 limit={3}
                 moreHref="/dashboard/creator/opportunities"
+                session={session}
+                reload={applications.reload}
+                mutations={applications.mutations}
               />
             )}
           </section>

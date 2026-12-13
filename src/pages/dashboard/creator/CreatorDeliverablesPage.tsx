@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { Accordion, Chip, Modal } from "@heroui/react";
 import { RotateCw, X } from "lucide-react";
 import {
@@ -12,6 +12,7 @@ import {
   deliverableStatusLabel,
   EmptyState,
   LoadingSkeleton,
+  CompensationBadge,
   toDeliverableSummary,
   type DeliverableFormValues,
   type DeliverableInput,
@@ -32,8 +33,15 @@ import {
   type DeliverableWrite,
 } from "../../../api/collaborations";
 import { isCurrentSession, roleHome } from "../../auth/session";
-import { requirementsLabel } from "../shared/campaignLabels";
+import { dateLabel, requirementsLabel } from "../shared/campaignLabels";
+import {
+  BusinessMapSearch,
+  BusinessProfileLink,
+  PrivateContactNote,
+  savedTermsNote,
+} from "../shared/collaborationGuidance";
 import { parsePositiveId, useScrollToId } from "../shared/deepLink";
+import { profileReturnFromLocation } from "../../profiles/ProfileChrome";
 import { CategoryTabs } from "../shared/CategoryTabs";
 import { DeliverableFeedback } from "../shared/DeliverableFeedback";
 import { clearSessionIfUnauthorized, useRoleWorkspace } from "../shared/useRoleWorkspace";
@@ -169,6 +177,8 @@ function CreatorWorkspace({
   const createKey = `collabgarden.pendingDeliverables.${session.userId}`;
   const [pendingCreates, setPendingCreates] = useState(() => readPendingCreates(createKey));
   const [retryableCreates, setRetryableCreates] = useState<Partial<Record<number, string>>>({});
+  const location = useLocation();
+  const profileReturn = profileReturnFromLocation(location);
   const available = workspace.access.filter((entry) => !entry.error);
   const assigned = available.filter((entry) => entry.canCreate);
   const denied = workspace.access.filter((entry) => entry.error);
@@ -448,8 +458,8 @@ function CreatorWorkspace({
 
       {available.length === 0 && !workspace.incomplete && (
         <EmptyState
-          title="No assigned campaigns yet"
-          description="When a business assigns you to a campaign, you can create and submit deliverables here."
+          title="No collaborations yet"
+          description="Apply to a campaign. After the business accepts, you can create and submit deliverables here."
           action={<Link to="/dashboard/creator/opportunities" className={linkClass}>Browse opportunities</Link>}
         />
       )}
@@ -467,10 +477,30 @@ function CreatorWorkspace({
                     {entry.campaign.description && (
                       <p className="mt-1 text-sm leading-6 wrap-anywhere text-[var(--cg-muted)]">{entry.campaign.description}</p>
                     )}
-                    {requirementsLabel(entry.campaign.deliverable_requirements) && (
+                    {requirementsLabel(entry.campaign.deliverable_requirements) ? (
                       <p className="mt-1 text-sm wrap-anywhere text-[var(--cg-text)]">
                         <span className="font-medium">Needs</span> {requirementsLabel(entry.campaign.deliverable_requirements)}
                       </p>
+                    ) : (
+                      <p className="mt-1 text-sm leading-6 text-[var(--cg-muted)]">{savedTermsNote(entry.campaign.status)}</p>
+                    )}
+                    {(entry.campaign.starts_on || entry.campaign.ends_on) && (
+                      <p className="mt-1 text-sm text-[var(--cg-muted)]">
+                        {dateLabel({ starts_on: entry.campaign.starts_on ?? null, ends_on: entry.campaign.ends_on ?? null })}
+                      </p>
+                    )}
+                    {entry.campaign.offer_type && (
+                      <div className="mt-2"><CompensationBadge offer={entry.campaign.offer_type} /></div>
+                    )}
+                    {entry.campaign.business_id != null && (
+                      <div className="mt-2 flex flex-col items-start gap-2">
+                        <BusinessProfileLink businessId={entry.campaign.business_id} returnState={profileReturn} />
+                        <BusinessMapSearch
+                          businessId={entry.campaign.business_id}
+                          countyIds={entry.campaign.county_ids}
+                        />
+                        <PrivateContactNote />
+                      </div>
                     )}
                   </div>
                   <Chip size="sm" variant="soft" color={campaignStatus.color} className="shrink-0">
@@ -724,10 +754,12 @@ function StatusGroups({
                 </Accordion.Heading>
                 <Accordion.Panel id={`campaign-${group.id}`} className="scroll-mt-24">
                   <Accordion.Body>
-                    {group.requirements && (
+                    {group.requirements ? (
                       <p className="text-sm text-[var(--cg-text)]">
                         <span className="font-medium">Needs</span> {group.requirements}
                       </p>
+                    ) : (
+                      <p className="text-sm leading-6 text-[var(--cg-muted)]">{savedTermsNote(workspace.access.find((entry) => entry.campaign.campaign_id === group.id)?.campaign.status)}</p>
                     )}
                     {group.rows.map((row) => renderRow(row))}
                   </Accordion.Body>

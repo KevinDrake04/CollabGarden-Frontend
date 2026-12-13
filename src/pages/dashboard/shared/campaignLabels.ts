@@ -21,7 +21,7 @@ function formatDate(value: string | null) {
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
-export function dateLabel(campaign: Campaign) {
+export function dateLabel(campaign: Pick<Campaign, "starts_on" | "ends_on">) {
   const start = formatDate(campaign.starts_on);
   const end = formatDate(campaign.ends_on);
   if (start && end) return `${start} - ${end}`;
