@@ -107,10 +107,10 @@ function accountImage(account: AccountSummary, businesses: BusinessName[]) {
 
 const sections = {
   overview: "Pending approvals, the waitlist, and campaigns.",
-  approvals: "Business and creator accounts waiting for a decision.",
-  "founding-members": "Manage creator and business waitlist applications.",
-  campaigns: "Campaigns across CollabGarden.",
-  accounts: "Pending, approved, and suspended accounts.",
+  approvals: "Business and creator accounts waiting for a decision. Full profile details are not available until an account is approved.",
+  "founding-members": "Waitlist applications. Mark invited and Mark active change the status only. They do not send an invitation email or create an account.",
+  campaigns: "Every campaign on CollabGarden. This is the administrator list, separate from public discovery.",
+  accounts: "Pending, approved, and suspended accounts. A public profile link is shown only after approval.",
   messages: "Messages submitted through Contact Us.",
 } as const;
 
@@ -122,7 +122,7 @@ const titles: Record<Section, string> = {
   overview: "Overview",
   approvals: "Pending approvals",
   "founding-members": "Waitlist",
-  campaigns: "Campaigns",
+  campaigns: "All campaigns",
   accounts: "Accounts",
   messages: "Messages",
 };
@@ -481,9 +481,15 @@ export default function AdminDashboardPage() {
           review_note: note || undefined,
         });
         if (!mounted.current) return;
+        const member = memberName(change.entry);
+        const statusNote = change.status === "invited"
+          ? `${member} is marked invited. No invitation email was sent.`
+          : change.status === "active"
+            ? `${member} is marked active. This did not send an email or create an account.`
+            : `${member} is now ${adminStatusLabel(change.status).toLowerCase()}.`;
         setActionNotice({
           tone: "success",
-          message: `${memberName(change.entry)} is now ${adminStatusLabel(change.status).toLowerCase()}.`,
+          message: statusNote,
         });
       }
       setPending(null);
@@ -541,8 +547,8 @@ export default function AdminDashboardPage() {
   function waitlistActions(entry: WaitlistEntry) {
     const name = memberName(entry);
     const choices: Array<{ status: WaitlistStatus; label: string }> = [
-      { status: "invited", label: "Invite" },
-      { status: "active", label: "Activate" },
+      { status: "invited", label: "Mark invited" },
+      { status: "active", label: "Mark active" },
       { status: "rejected", label: "Reject" },
       { status: "waiting", label: "Return to waitlist" },
     ];
@@ -570,15 +576,19 @@ export default function AdminDashboardPage() {
 
   function renderAccount(account: AccountSummary) {
     const name = account.name || "Unnamed account";
-    const profilePath = accountProfilePath(account);
+    const approved = account.status === "approved";
+    const profilePath = approved ? accountProfilePath(account) : undefined;
+    const detail = approved
+      ? `${accountTypeLabel(account.account_type)} · Account ${account.account_id}`
+      : `${accountTypeLabel(account.account_type)} · Account ${account.account_id}. Full profile information is not available for this status.`;
     return (
       <PendingAccountCard
         key={`${account.account_type}-${account.account_id}`}
         name={name}
-        detail={`${accountTypeLabel(account.account_type)} · Account ${account.account_id}`}
+        detail={detail}
         status={account.status}
         profileHref={profilePath}
-        profileState={profileReturnFromLocation(location)}
+        profileState={approved ? profileReturnFromLocation(location) : undefined}
         imageUrl={accountImage(account, data.businesses)}
         actions={accountActions(account)}
       />
@@ -641,9 +651,13 @@ export default function AdminDashboardPage() {
     : "Update waitlist application";
   const dialogDescription = pending?.kind === "account"
     ? `${pending.status === "suspended" ? "Suspend" : "Approve"} ${pending.account.name || "this account"}? Their status will become ${pending.status}.`
-    : pending
-      ? `Set ${memberName(pending.entry)} to ${pending.status}?`
-      : "";
+    : pending?.status === "invited"
+      ? `Mark ${memberName(pending.entry)} as invited? This only changes the waitlist status. It does not send an invitation email or create an account.`
+      : pending?.status === "active"
+        ? `Mark ${memberName(pending.entry)} as active? This only changes the waitlist status. It does not send an email. The request succeeds only when an account with this email and role already exists.`
+        : pending
+          ? `Set ${memberName(pending.entry)} to ${pending.status}? This only changes the waitlist status.`
+          : "";
   const confirmLabel = pending?.kind === "account"
     ? pending.status === "suspended" ? "Suspend" : "Approve"
     : "Update";
